@@ -6,7 +6,7 @@ Served by GitHub Pages at https://farfoundtrivia.com/ (the CNAME file names the 
 
 ## Pages
 
-- `index.html`: the home page. Play now in your browser is the main button, with the App Store beside it.
+- `index.html`: the home page. Play now in your browser is the main button, with the App Store and Google Play beside it.
 - `play/`: the whole game, playable in any browser with no install and no account. Don't edit it by hand: it's copied from the game folder by `sync-play.sh`.
 - `plan/`: opens flight plan links (`plan/#payload`). It shows the crew's board, then offers Open in Farfound for the app and Fly it in your browser, which opens `play/` with the same `#payload`.
 - `support/` and `privacy/`.

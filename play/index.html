@@ -651,6 +651,23 @@ document.addEventListener('DOMContentLoaded', function () {
   .rules-tiers b { color: var(--cls); }
   .rules-tiers span { font-family: var(--f-data); font-size: 11px; }
   .help-policy { align-self: center; color: var(--flare-hi); font-size: 14px; }
+  .help-more { display: flex; flex-wrap: wrap; gap: 8px; }
+  .help-more > button { flex: 1 1 150px; min-height: 48px; }
+  .help-msg { margin: 0; text-align: center; color: var(--ink-dim); font-size: 14px; }
+  .help-msg:empty { display: none; }
+  /* ---------- the tour: four cards on a new player's first launch ---------- */
+  #tour { z-index: 25; }
+  #tour:not([hidden]) { display: grid; place-items: center; }
+  .tour-card { box-sizing: border-box; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; }
+  .tour-step { font-family: var(--f-data); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--flare-hi); }
+  .tour-text { margin: 0; color: var(--ink-dim); line-height: 1.5; }
+  .tour-text b { color: var(--ink); }
+  .tour-eg { margin: 0; padding: 14px 12px; border-radius: 10px; background: var(--deck); border: 1px solid var(--rule); color: var(--ink); font-size: 18px; line-height: 1.3; text-align: center; }
+  .tour-card .rules-tiers { margin: 0; }
+  .tour-card .log-actions { display: flex; }
+  .tour-card .log-actions > button { min-height: 48px; flex: 1 1 0; }
+  .tour-card .log-actions > .btn { flex-grow: 2; }
+  .tour-skip { align-self: center; background: none; border: 0; padding: 8px 12px; color: var(--ink-dim); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
   /* ---------- play together: Space Race and Orbit, one phone passed round the room ---------- */
   .is-party .pips, .is-party .readout { visibility: hidden; }
   /* a name can be 16 letters with no space: it breaks rather than pushing the page sideways */
@@ -893,6 +910,7 @@ document.addEventListener('DOMContentLoaded', function () {
 <section class="sheet" id="log" hidden role="dialog" aria-modal="true" aria-labelledby="log-title"></section>
 <section class="sheet" id="hangar" hidden role="dialog" aria-modal="true" aria-labelledby="hangar-title"></section>
 <section class="sheet" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title"></section>
+<section class="sheet" id="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title"></section>
 <section class="sheet" id="ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text"></section>
 <section class="sheet" id="plan" hidden role="dialog" aria-modal="true" aria-labelledby="plan-title"></section>
 <p class="sr-only" id="sr-status" role="status" aria-live="polite"></p>

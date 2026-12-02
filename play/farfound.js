@@ -3304,6 +3304,12 @@
           <li>In both, an answer that isn't in the logbook goes to a room vote, and counts as ${TIERS[ROOM_TIER].name} if the room says yes. Games together never earn points and never count toward today's flight.</li>
           <li><b>Flight plans.</b> After a flight, send your ${BURNS} prompts to a friend. They fly the same prompts against your ghost, see both answers after each burn, and can send the board on. Flying one earns points like a free flight. A plan of today's flight counts as your run for today if you haven't started it yet, and is practice if you have.</li>
         </ul>
+        <div class="help-more">
+          ${!gate && state.screen === 'home' ? '<button type="button" class="btn-line" id="help-tour">Take the tour</button>' : ''}
+          <button type="button" class="btn-line" id="help-share">Share Farfound</button>
+          ${typeof window.farfoundRateApp === 'function' ? '<button type="button" class="btn-line" id="help-rate">Rate Farfound</button>' : ''}
+        </div>
+        <p class="help-msg" id="help-msg" role="status"></p>
         ${typeof window.farfoundPrivacyChoices === 'function' ? '<button type="button" class="btn-line" id="help-privacy">Privacy choices</button>' : ''}
         ${/^https:\/\//.test(window.farfoundPrivacyPolicyURL || '') ? `<a class="help-policy" href="${esc(window.farfoundPrivacyPolicyURL)}" target="_blank" rel="noopener">Privacy policy</a>` : ''}
         ${go ? `<div class="help-foot"><button type="button" class="btn btn-wide" id="help-go">${go}</button></div>` : ''}
@@ -3337,8 +3343,75 @@
   }
   helpEl.addEventListener('click', e => {
     if (e.target.closest('#help-privacy')) { try { window.farfoundPrivacyChoices(); } catch (err) { /* the host's form */ } return; }
+    if (e.target.closest('#help-tour')) { closeHelp(false); openTour(); return; }
+    if (e.target.closest('#help-rate')) { try { window.farfoundRateApp(); } catch (err) { /* the host's store page */ } return; }
+    if (e.target.closest('#help-share')) {
+      const text = `Farfound Trivia: the daily trivia game where rare answers fly your rocket further. Free to play: ${SITE_URL}app/`;
+      shareText(text, how => {
+        const msg = $('help-msg');
+        if (!msg) return;
+        if (how === 'copied') msg.textContent = 'Copied. Paste it in a message to a friend.';
+        else if (how === 'manual') msg.innerHTML = `Copy this and send it to a friend.<textarea class="plan-copy" readonly rows="3" aria-label="A message about Farfound">${esc(text)}</textarea>`;
+        else msg.textContent = '';
+      });
+      return;
+    }
     if (e.target.closest('#help-go')) closeHelp(true);
     else if (e.target.closest('#help-close')) closeHelp(false);
+  });
+
+  // ---------- the tour: a new player's first launch, and Take the tour in How to play ----------
+  const tourEl = $('tour');
+  const tour = { open: false, at: 0, opener: null };
+  const tourSteps = () => [
+    { t: 'Welcome aboard', h: `<p class="tour-text">Every flight asks ${BURNS} prompts. Type one answer to each before the ${BURN_MS / 1000}-second bar runs out.</p><p class="tour-eg">Name a city further north than London</p>` },
+    { t: 'Rare answers fly further', h: `<p class="tour-text">Any answer that fits adds thrust. The obvious one barely lifts off, and an answer few people think of carries your rocket much further.</p><ul class="rules-tiers">${TIERS.map(t => `<li style="--cls:${t.color}"><b>${t.name}</b><span>+${t.thrust} thrust</span></li>`).join('')}</ul>` },
+    { t: 'A new flight every day', h: `<p class="tour-text"><b>Today's flight</b> has the same ${BURNS} prompts for everyone in the world, and only your first try counts. Come back each day to keep your streak.</p><p class="tour-text">For more, fly a <b>Category</b>, name the country in <b>Flags</b>, or take a free flight as often as you like.</p>` },
+    { t: 'Stuck, or with friends?', h: `<p class="tour-text">The <b>lightbulb</b> shows one common answer when nothing comes to mind.</p><p class="tour-text">Play a friend in an <b>Online match</b>, or pass the phone round for <b>Space Race</b> and <b>Orbit</b>. The rules are always under the question mark at the top.</p>` },
+  ];
+  function openTour() {
+    tour.open = true;
+    tour.at = 0;
+    tour.opener = document.activeElement;
+    tourEl.hidden = false;
+    app.inert = true;
+    renderTour();
+  }
+  function renderTour() {
+    const steps = tourSteps(), s = steps[tour.at], last = tour.at === steps.length - 1;
+    tourEl.innerHTML = `
+      <div class="card tour-card">
+        <div class="tour-step">Step ${tour.at + 1} of ${steps.length}</div>
+        <h1 class="log-title" id="tour-title" tabindex="-1">${s.t}</h1>
+        ${s.h}
+        <div class="log-actions">
+          ${tour.at ? '<button type="button" class="btn-line" id="tour-back">Back</button>' : ''}
+          <button type="button" class="btn" id="tour-next">${last ? 'Start flying' : 'Next'}</button>
+        </div>
+        ${last ? '' : '<button type="button" class="tour-skip" id="tour-skip">Skip the tour</button>'}
+      </div>`;
+    tourEl.scrollTop = 0;
+    $('tour-title').focus();
+    announce(`Step ${tour.at + 1} of ${steps.length}. ${s.t}.`);
+  }
+  // finishing the tour counts as having read the rules; skipping it leaves How to play for the first launch
+  function closeTour(done) {
+    if (!tour.open) return;
+    tour.open = false;
+    tourEl.hidden = true;
+    tourEl.innerHTML = '';
+    app.inert = false;
+    if (!store.tourSeen || (done && !store.helpSeen)) { store.tourSeen = true; if (done) store.helpSeen = true; save(); }
+    const o = tour.opener && document.contains(tour.opener) ? tour.opener : $('btn-help');
+    tour.opener = null;
+    if (o) o.focus({ preventScroll: true });
+  }
+  tourEl.addEventListener('click', e => {
+    if (e.target.closest('#tour-skip')) { closeTour(false); return; }
+    if (e.target.closest('#tour-back')) { tour.at = Math.max(0, tour.at - 1); renderTour(); return; }
+    if (!e.target.closest('#tour-next')) return;
+    if (tour.at >= tourSteps().length - 1) closeTour(true);
+    else { tour.at++; renderTour(); }
   });
   // the first launch shows the rules before the clock starts
   function launch(mode, day = null) {
@@ -3565,7 +3638,7 @@
         <p class="legend-note">${store.best ? `Your record is <b>${esc(ROUTE[store.best].name)}</b>, ${esc(milesText(ROUTE[store.best].miles))} from Earth.` : `The route has ${LAST} stops between the launch pad and Andromeda.`}</p>
       </div>
       <p class="foot">${judgeLine}</p>
-      ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the iPhone app</a></p>` : ''}`;
+      ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the app</a></p>` : ''}`;
     nextClock.day = today;
     fillIcons(consoleEl);
     $('btn-launch').addEventListener('click', () => launch('free'));
@@ -4206,7 +4279,7 @@
           <button type="button" class="${run.plan ? 'btn-line' : 'btn'} btn-wide" id="btn-share">Share result</button>
           <p class="plan-msg" id="share-msg"></p>
           ${clockLine}
-          ${onWeb() ? `<a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the iPhone app</a>` : ''}
+          ${onWeb() ? `<a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the app</a>` : ''}
         </div>`;
     logEl.innerHTML = `
       <div class="sheet-inner">
@@ -4802,7 +4875,7 @@
     try { wk.postMessage(msg); return true; } catch (e) { return false; }
   }
   // the public web build points to the app; inside the app, and on claude.ai, it doesn't
-  const APP_URL = 'https://apps.apple.com/app/id6827748914';
+  const APP_URL = 'https://farfoundtrivia.com/app/';
   const onWeb = () => !appBridge() && !window.claude;
   // the iPhone app's share sheet, else the browser's, else the clipboard
   function shareText(text, done) {
@@ -5020,7 +5093,7 @@
   let party = null; // the game in progress
   let setup = null; // the setup screen's choices, before a game starts
   const pclock = { deadline: 0, total: 0, paused: null, secs: -1 };
-  const ask = { open: false, opener: null };
+  const ask = { open: false, opener: null, kind: null };
 
   function saveParty() { try { if (party) localStorage.setItem(PARTY_KEY, JSON.stringify(party)); } catch (e) { /* storage blocked: play on */ } }
   function clearParty() { try { localStorage.removeItem(PARTY_KEY); } catch (e) { /* storage blocked */ } }
@@ -5721,6 +5794,7 @@
   }
   function closeAsk(leave) {
     if (!ask.open) return;
+    if (ask.kind === 'exit') { closeExitAsk(leave); return; }
     ask.open = false;
     askEl.hidden = true;
     app.inert = false;
@@ -6015,7 +6089,7 @@
     const dt = flags.prevT ? t - flags.prevT : 0;
     flags.prevT = t;
     if (flags.phase !== 'scan') return;
-    if (!helpEl.hidden || document.hidden) { flags.deadline += dt; return; }
+    if (!helpEl.hidden || ask.open || document.hidden) { flags.deadline += dt; return; }
     const left = Math.max(0, flags.deadline - t);
     signalFill.style.transform = `scaleX(${left / FLAG_MS})`;
     const secs = Math.ceil(left / 1000), low = left < 5000;
@@ -6415,6 +6489,7 @@
     if (e.key !== 'Escape') return;
     if (planView.open) { e.preventDefault(); closePlan(); return; }
     if (ask.open) { e.preventDefault(); closeAsk(false); return; }
+    if (tour.open) { e.preventDefault(); closeTour(false); return; }
     if (!helpEl.hidden) { e.preventDefault(); closeHelp(false); return; }
     if (!hangarEl.hidden) { e.preventDefault(); closeHangar(); return; }
     if (scene.cine) { e.preventDefault(); scene.skip(); return; }
@@ -6422,6 +6497,57 @@
     if (!logEl.hidden) { e.preventDefault(); showHome(true); }
   });
   $('scope').addEventListener('click', () => { if (state.lock) endLock(); else if (scene.cine) scene.skip(); });
+
+  // ---------- the Android back button ----------
+  // Back puts away whatever is open, as Escape does. With nothing open, an app that can close (it sets
+  // farfoundCanExit) asks first, so one stray press never ends a game. True means the page dealt with it.
+  function askExit() {
+    ask.open = true;
+    ask.kind = 'exit';
+    ask.opener = document.activeElement;
+    pauseClock();
+    askEl.innerHTML = `
+      <div class="card ask-card">
+        <h1 class="log-title" id="ask-title" tabindex="-1">Close Farfound?</h1>
+        <p class="log-sub" id="ask-text">Your points, rockets and streak are saved on this phone.</p>
+        <div class="log-actions">
+          <button type="button" class="btn" id="ask-stay">Keep playing</button>
+          <button type="button" class="btn-line" id="ask-leave">Close</button>
+        </div>
+      </div>`;
+    askEl.hidden = false;
+    app.inert = true;
+    $('ask-stay').addEventListener('click', () => closeAsk(false));
+    $('ask-leave').addEventListener('click', () => closeAsk(true));
+    $('ask-title').focus();
+    announce('Close Farfound? Your points, rockets and streak are saved on this phone.');
+  }
+  function closeExitAsk(leave) {
+    ask.open = false;
+    ask.kind = null;
+    askEl.hidden = true;
+    app.inert = false;
+    const o = ask.opener;
+    ask.opener = null;
+    if (leave) { persistLive(); toApp({ type: 'exit' }); return; }
+    resumeClock();
+    const answer = partyAnswering() ? $('pt-answer') : state.phase === 'scan' || state.phase === 'read' ? $('answer') : null;
+    if (answer) { focusAnswer(answer); return; }
+    if (o && document.contains(o)) o.focus({ preventScroll: true });
+  }
+  window.farfoundBack = function () {
+    if (!started) return false;
+    if (planView.open) { closePlan(); return true; }
+    if (ask.open) { closeAsk(false); return true; }
+    if (tour.open) { closeTour(false); return true; }
+    if (!helpEl.hidden) { closeHelp(false); return true; }
+    if (!hangarEl.hidden) { closeHangar(); return true; }
+    if (state.check) { state.check.ctl.abort(); return true; }
+    if (!logEl.hidden) { showHome(true); return true; }
+    if (window.farfoundCanExit !== true) return false;
+    askExit();
+    return true;
+  };
 
   // ---------- live-update support for open viewers ----------
   const hot = window.claude && window.claude.hot;
@@ -6528,6 +6654,8 @@
     started = true;
     for (const link of planQueue.splice(0)) openPlanLink(link);
     openHash();
+    // a new player's first launch opens on the tour, unless a link has already opened something
+    if (!store.helpSeen && !store.tourSeen && state.screen === 'home' && helpEl.hidden && !planView.open && !ask.open) openTour();
   }
 
   if (hot && typeof hot.ready === 'function') hot.ready(start);

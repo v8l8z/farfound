@@ -8,11 +8,12 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="../icon.png">
 <script>
-// The link in our social bios. Its one job is the download: iPhones and computers go straight to the
-// App Store. Android has no app yet, so those visitors stay here and are offered the browser game.
-// When the Android app is live, send Android to its Play Store page here too.
-var STORE = 'https://apps.apple.com/app/id6827748914';
-if (!/android/i.test(navigator.userAgent)) location.replace(STORE);
+// The link in our social bios, ads and the game's Share button. Its one job is the download:
+// Android phones go straight to Google Play, everything else (iPhones, iPads, computers) to the App Store.
+// The page below shows only if the redirect is blocked.
+var PLAY = 'https://play.google.com/store/apps/details?id=com.farfound.app';
+var IOS = 'https://apps.apple.com/app/id6827748914';
+location.replace(/android/i.test(navigator.userAgent) ? PLAY : IOS);
 </script>
 <link rel="stylesheet" href="../site.css">
 </head>
@@ -25,10 +26,11 @@ if (!/android/i.test(navigator.userAgent)) location.replace(STORE);
       <p class="lede">The daily trivia game where the obvious answer loses.</p>
     </div>
   </div>
-  <p>The Android app is on its way. Until it lands, the full game plays free in your browser, with today's eight questions.</p>
+  <p>Get the free app for your phone, or play today's eight questions in your browser.</p>
   <div class="btns">
-    <a class="btn" href="../play/">Play now in your browser</a>
-    <a class="btn btn-line" href="https://apps.apple.com/app/id6827748914">On iPhone? Get the app</a>
+    <a class="btn" href="https://apps.apple.com/app/id6827748914">App Store</a>
+    <a class="btn" href="https://play.google.com/store/apps/details?id=com.farfound.app">Google Play</a>
+    <a class="btn btn-line" href="../play/">Play in your browser</a>
   </div>
 </main>
 </body>
