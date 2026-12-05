@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style><title>Play Farfound: daily rare-answer trivia in your browser</title>
-<meta name="description" content="Play Farfound free in your browser. Eight prompts a day: the rarer your answer, the further your rocket flies through 31 real stops. No account, nothing to install.">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style><title>Play Farfound: rare-answer trivia in your browser</title>
+<meta name="description" content="Play Farfound free in your browser. Eight prompts a flight: the rarer your answer, the further your rocket flies through 31 real stops. No account, nothing to install.">
 <link rel="canonical" href="https://farfoundtrivia.com/play/">
 <link rel="icon" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
@@ -8,14 +8,14 @@
 <meta property="og:site_name" content="Farfound">
 <meta property="og:url" content="https://farfoundtrivia.com/play/">
 <meta property="og:title" content="Play Farfound in your browser">
-<meta property="og:description" content="The daily trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
+<meta property="og:description" content="The trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
 <meta property="og:image" content="https://farfoundtrivia.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The Farfound rocket icon and wordmark above a row of the game's tier symbols.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Play Farfound in your browser">
-<meta name="twitter:description" content="The daily trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
+<meta name="twitter:description" content="The trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
 <meta name="twitter:image" content="https://farfoundtrivia.com/og.png">
 <script async data-ad-frequency-hint="60s" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5512492798436213" crossorigin="anonymous"></script>
 <script>
@@ -115,6 +115,12 @@ document.addEventListener('DOMContentLoaded', function () {
   html, body { height: 100%; }
   body {
     background:
+      radial-gradient(1.2px 1.2px at 24px 38px, rgba(233,237,248,0.55) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1px 1px at 142px 96px, rgba(190,210,255,0.5) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1px 1px at 212px 190px, rgba(233,237,248,0.38) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1.4px 1.4px at 78px 214px, rgba(255,226,190,0.45) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1px 1px at 96px 150px, rgba(233,237,248,0.3) 50%, transparent 51%) 0 0 / 190px 190px,
+      radial-gradient(1px 1px at 30px 64px, rgba(190,210,255,0.28) 50%, transparent 51%) 0 0 / 190px 190px,
       radial-gradient(90% 60% at 50% -10%, #1a2260 0%, transparent 60%),
       var(--void);
     background-attachment: fixed;
@@ -350,6 +356,80 @@ document.addEventListener('DOMContentLoaded', function () {
   .flag-frame { flex: 0 0 auto; width: clamp(120px, 38%, 200px); aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px var(--rule); }
   .flag-frame svg { display: block; width: 100%; height: 100%; }
   .flag-frame.is-small { width: min(150px, 50%); margin: 12px auto 4px; }
+
+  /* Home: a short head, three numbers, the two flights, then tiles by kind of game */
+  .home-head .lede { margin-top: 6px; color: var(--ink-dim); }
+  .home-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .home-stats div { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 58px; padding: 8px 6px; text-align: center; background: #0a0e26; border: 1px solid var(--rule); border-radius: 10px; }
+  .home-stats b { font-family: var(--f-data); font-size: 21px; line-height: 1.1; color: var(--ink); }
+  .home-stats b.is-word { font-family: var(--f-body); font-size: 15px; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+  .home-stats span { font-size: 12px; color: var(--ink-dim); }
+  .home-main { display: flex; flex-direction: column; gap: 8px; }
+  .home-cta { display: flex; flex-direction: column; align-items: center; gap: 4px; white-space: normal; }
+  .home-cta .cta-name { font-size: 14px; }
+  .home-cta .cta-sub { font-family: var(--f-body); font-size: 13.5px; letter-spacing: 0; text-transform: none; text-wrap: balance; }
+  .btn.home-cta { padding-block: 16px; background: linear-gradient(180deg, #ff9257, var(--flare)); }
+  .btn.home-cta .cta-sub { color: #47200c; }
+  .btn-line.home-cta { background: var(--deck); }
+  .btn-line.home-cta .cta-sub { color: var(--ink-dim); }
+  .next-flight.is-home { padding: 2px 0 0; text-align: center; color: var(--ink-dim); }
+  .home-note { margin: 2px 4px 0; font-size: 14px; text-align: center; text-wrap: balance; color: var(--ink-dim); }
+  .home-note b { color: var(--ink); }
+  .home-sec { margin-top: 8px; }
+  .home-sec .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 10px; }
+  .home-sec .section-title span { font-family: var(--f-body); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--ink-dim); text-align: right; }
+  .tiles { display: grid; gap: 8px; }
+  .tiles.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tiles.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 98px; padding: 12px 8px;
+    text-align: center; background: linear-gradient(180deg, var(--deck-2), var(--deck)); border: 1px solid var(--rule); border-radius: 12px;
+    box-shadow: 0 2px 0 #060819; touch-action: manipulation;
+  }
+  .tile:active { transform: translateY(2px); box-shadow: none; }
+  .tile[aria-busy="true"] { opacity: 0.6; }
+  .tile-ico { flex: none; width: 28px; height: 28px; color: var(--flare-hi); }
+  .tile-name { font-size: 15px; font-weight: 700; line-height: 1.2; color: var(--ink); text-wrap: balance; }
+  .tile-meta { font-size: 12.5px; line-height: 1.25; color: var(--ink-dim); text-wrap: balance; }
+  .tiles.is-2 .tile { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 60px; padding: 10px 14px; text-align: left; }
+  .home-new { margin-top: 4px; }
+  /* a World round named to the end: the home screen turns gold for a day */
+  #app.is-home.is-gold { --deck: #231a07; --deck-2: #3a2a0c; --rule: #7a5f22; --flare-hi: #ffd76a; --ink-dim: #cbbd97; }
+  #app.is-home.is-gold::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(1.2px 1.2px at 24px 38px, rgba(255,240,200,0.7) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1px 1px at 142px 96px, rgba(255,226,150,0.6) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1.4px 1.4px at 78px 214px, rgba(255,240,200,0.5) 50%, transparent 51%) 0 0 / 260px 260px,
+      radial-gradient(1px 1px at 96px 150px, rgba(255,226,150,0.4) 50%, transparent 51%) 0 0 / 190px 190px,
+      radial-gradient(100% 62% at 50% -10%, #b8860b 0%, rgba(184,134,11,0) 62%),
+      linear-gradient(180deg, #2b1f06, #140e03);
+  }
+  #app.is-home.is-gold .home-stats div { background: #1a1305; }
+  #app.is-home.is-gold .home-head .lede { color: #ffd76a; }
+  #app.is-home.is-gold .tile { box-shadow: 0 2px 0 #0d0902; }
+  .note.is-gold-note { color: #ffd76a; }
+  .home-fold { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; background: var(--deck); }
+  .home-fold .bay-chev { width: 18px; height: 18px; }
+  .home-fold[aria-expanded="true"] .bay-chev { transform: rotate(180deg); }
+  #together-body { margin-top: 8px; }
+  @media (hover: hover) { .tile:hover { border-color: var(--flare-hi); } }
+  @media (max-width: 340px) { .tiles.is-3 .tile-name { font-size: 13.5px; } .tiles.is-2 { grid-template-columns: 1fr; } }
+
+  /* the three hearts of a Flags, Country shapes or Capitals run */
+  .hearts { display: inline-flex; gap: 4px; align-items: center; }
+  .heart { width: 18px; height: 18px; fill: var(--alert); filter: drop-shadow(0 0 4px rgba(255,84,112,0.55)); }
+  .heart.is-lost { fill: #2b3160; filter: none; }
+  .heart.is-going { animation: heart-out 0.7s ease-out both; }
+  @keyframes heart-out { 0% { fill: var(--alert); transform: scale(1); } 35% { fill: var(--alert); transform: scale(1.5); } 100% { fill: #2b3160; transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .heart.is-going { animation: none; } }
+  .flag-frame.is-shape { color: #cfe0ff; background: #0a0e26; box-shadow: 0 0 0 1px var(--rule); }
+  .flag-row.is-text { display: block; }
+  .log-actions.quiz-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .quiz-actions > button { min-height: 48px; }
+  .quiz-tally b { color: var(--ink); }
+  #flags-share-msg { text-align: center; }
+  .ask-name { color: var(--flare-hi); }
 
   .find-card { border-color: color-mix(in srgb, var(--cls) 55%, var(--rule)); overflow: hidden; } /* a name stamps in from bigger than it ends up */
   .find-card .eyebrow span:first-child { color: var(--cls); }

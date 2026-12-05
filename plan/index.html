@@ -90,9 +90,7 @@
   });
   const last = crew[crew.length - 1];
   document.getElementById('title').textContent = `${last.name} reached ${STOPS[last.stop]}`;
-  const today = new Date().toISOString().slice(0, 10);
-  document.getElementById('lede').textContent = plan.day === today ? "This is today's flight. If you haven't flown it yet, this run counts as yours."
-    : plan.day ? `A flight from ${prettyDay(plan.day)}. Can you fly further?` : 'Can you fly further?';
+  document.getElementById('lede').textContent = plan.day ? `A flight from ${prettyDay(plan.day)}. Can you fly further?` : 'Can you fly further?';
   const rows = document.getElementById('rows');
   for (const c of crew.slice().sort((a, b) => b.thrust - a.thrust)) {
     const tr = document.createElement('tr');

@@ -8,8 +8,8 @@ dest="$here/play"
 mkdir -p "$dest"
 # the page's own title, description and link card, so a pasted link unfurls with og.png
 TAGS=$(cat <<'EOF'
-<title>Play Farfound: daily rare-answer trivia in your browser</title>
-<meta name="description" content="Play Farfound free in your browser. Eight prompts a day: the rarer your answer, the further your rocket flies through 31 real stops. No account, nothing to install.">
+<title>Play Farfound: rare-answer trivia in your browser</title>
+<meta name="description" content="Play Farfound free in your browser. Eight prompts a flight: the rarer your answer, the further your rocket flies through 31 real stops. No account, nothing to install.">
 <link rel="canonical" href="https://farfoundtrivia.com/play/">
 <link rel="icon" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
@@ -18,14 +18,14 @@ TAGS=$(cat <<'EOF'
 <meta property="og:site_name" content="Farfound">
 <meta property="og:url" content="https://farfoundtrivia.com/play/">
 <meta property="og:title" content="Play Farfound in your browser">
-<meta property="og:description" content="The daily trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
+<meta property="og:description" content="The trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
 <meta property="og:image" content="https://farfoundtrivia.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The Farfound rocket icon and wordmark above a row of the game's tier symbols.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Play Farfound in your browser">
-<meta name="twitter:description" content="The daily trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
+<meta name="twitter:description" content="The trivia game where rare answers fly further. Eight prompts, 31 real stops and nothing to install.">
 <meta name="twitter:image" content="https://farfoundtrivia.com/og.png">
 <script async data-ad-frequency-hint="60s" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5512492798436213" crossorigin="anonymous"></script>
 <script>
@@ -95,7 +95,7 @@ awk '
   { print }
   END { if (!h) exit 1 }
 ' "$src/play-offline.html" > "$dest/index.html" || { echo "No </head> in $src/play-offline.html" >&2; exit 1; }
-cp "$src/farfound.js" "$src/farfound-data.js" "$src/farfound-packs.js" "$src/farfound-categories.js" "$src/farfound-cat-prompts.js" "$src/farfound-flags.js" "$dest/"
+cp "$src/farfound.js" "$src/farfound-data.js" "$src/farfound-packs.js" "$src/farfound-categories.js" "$src/farfound-cat-prompts.js" "$src/farfound-flags.js" "$src/farfound-shapes.js" "$src/farfound-capitals.js" "$dest/"
 # the fonts come with the game, so the page never needs Google Fonts
 cp "$src"/ff-*.woff2 "$src/font-licenses.txt" "$src/flags-licence.txt" "$dest/"
 echo "Copied the game from $src into $dest"

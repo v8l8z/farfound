@@ -4,6 +4,9 @@
   const DATA = window.FARFOUND_DATA;
   const BURNS = 8;
   const BURN_MS = 20000;
+  // Today's flight (one shared flight a day, the streak and Past flights) is switched off: the owner took it out on
+  // 2026-12-05. The code stays, so true brings it all back.
+  const DAILY_ON = false;
   const READ_MS = 1200;
   const FIRSTS_MAX = 2;
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -506,7 +509,8 @@
     return best;
   }
   function readStore(raw) {
-    const base = { muted: false, best: 0, bestT: 0, flights: 0, daily: {}, seen: [], points: 0, pointsScale: 2, rocket: 'dimestore', rocketsSeen: 1, helpSeen: false, cardsOff: [], partySetup: null, callsign: null, bestStreak: 0, dailyFlown: 0, bestDaily: 0, replayDays: [], flagsBest: 0, flagsRun: null };
+    const base = { muted: false, best: 0, bestT: 0, flights: 0, daily: {}, seen: [], points: 0, pointsScale: 2, rocket: 'dimestore', rocketsSeen: 1, helpSeen: false, cardsOff: [], partySetup: null, callsign: null, bestStreak: 0, dailyFlown: 0, bestDaily: 0, replayDays: [], flagsBest: 0, flagsRun: null, shapesBest: 0, shapesRun: null, capitalsBest: 0, capitalsRun: null, goldUntil: 0, goldKind: '' };
+    const runOk = r => (r && typeof r === 'object' && Array.isArray(r.codes) && Number.isInteger(r.i) && r.i < r.codes.length ? r : null);
     try {
       const saved = JSON.parse(raw || '{}');
       const best = Number.isInteger(saved.best) ? clamp(saved.best, 0, LAST) : 0;
@@ -539,7 +543,15 @@
         // the most flags named in one Flags run
         flagsBest: whole(saved.flagsBest),
         // a Flags run left part way, to continue (checked against the flags when it is opened)
-        flagsRun: saved.flagsRun && typeof saved.flagsRun === 'object' && Array.isArray(saved.flagsRun.codes) && Number.isInteger(saved.flagsRun.i) && saved.flagsRun.i < saved.flagsRun.codes.length ? saved.flagsRun : null,
+        flagsRun: runOk(saved.flagsRun),
+        // the same for Country shapes and Capitals
+        shapesBest: whole(saved.shapesBest),
+        shapesRun: runOk(saved.shapesRun),
+        capitalsBest: whole(saved.capitalsBest),
+        capitalsRun: runOk(saved.capitalsRun),
+        // a World round named to the end turns the home screen gold until this time (ms), and which round it was
+        goldUntil: Number(saved.goldUntil) > 0 ? Number(saved.goldUntil) : 0,
+        goldKind: typeof saved.goldKind === 'string' ? saved.goldKind : '',
       };
     } catch (e) { return base; }
   }
@@ -1495,6 +1507,12 @@
     return out;
   }
 
+  const FAR_STARS = (() => {
+    const R = mulberry32(77), out = [];
+    for (let i = 0; i < 150; i++) out.push({ x: R() * W, y: R() * W, size: 0.22 + R() * 0.22, a: 0.14 + R() * 0.26, tint: R() < 0.3 ? '170,195,255' : '225,230,255' });
+    return out;
+  })();
+
   const glowCache = new Map();
   function glowTex(color) {
     if (glowCache.has(color)) return glowCache.get(color);
@@ -2317,6 +2335,8 @@
     last: 0,
     lastGround: 0,
     rocket: null,     // a player's rocket in Space Race or Orbit, else the owner's (rocketNow)
+    meteor: null,     // { t0, x, y, dx, dy }: a shooting star crossing the sky
+    nextMeteor: 0,
 
     init(c) {
       c.width = RES;
@@ -2504,6 +2524,32 @@
     },
     drawStars(t, alpha = 1, streak = 0) {
       const g = this.g;
+      // a far layer of faint dust behind the stars, which never moves, so the near stars drift over it
+      for (const s of FAR_STARS) {
+        g.fillStyle = `rgba(${s.tint},${s.a * alpha})`;
+        g.fillRect(s.x, s.y, s.size, s.size);
+      }
+      // now and then a shooting star crosses the open sky (never mid-flight, when the stars are streaks)
+      if (!REDUCED && alpha > 0.9 && streak <= 1.5) {
+        if (!this.meteor && t > this.nextMeteor) {
+          if (this.nextMeteor) { const dir = Math.random() < 0.5 ? -1 : 1; this.meteor = { t0: t, x: W * (0.5 - dir * (0.1 + Math.random() * 0.3)), y: 8 + Math.random() * W * 0.35, dx: dir * (55 + Math.random() * 40), dy: 22 + Math.random() * 26 }; }
+          this.nextMeteor = t + 6000 + Math.random() * 9000;
+        }
+        const m = this.meteor, k = m ? (t - m.t0) / 750 : 2;
+        if (m && k >= 0 && k < 1) {
+          const hx = m.x + m.dx * k, hy = m.y + m.dy * k, tx = hx - m.dx * 0.22, ty = hy - m.dy * 0.22, a = Math.sin(Math.PI * k);
+          const gr = g.createLinearGradient(tx, ty, hx, hy);
+          gr.addColorStop(0, 'rgba(200,220,255,0)');
+          gr.addColorStop(1, `rgba(255,255,255,${0.9 * a})`);
+          g.globalCompositeOperation = 'lighter';
+          g.strokeStyle = gr; g.lineWidth = 0.7; g.lineCap = 'round';
+          g.beginPath(); g.moveTo(tx, ty); g.lineTo(hx, hy); g.stroke();
+          g.globalAlpha = a;
+          g.drawImage(glowTex('rgba(220,235,255,0.9)'), hx - 3, hy - 3, 6, 6);
+          g.globalAlpha = 1;
+          g.globalCompositeOperation = 'source-over';
+        } else if (m) this.meteor = null;
+      }
       for (const s of this.stars) {
         const tw = REDUCED ? 0.85 : 0.65 + 0.35 * Math.sin(t / 900 + s.ph);
         const a = s.b * tw * alpha;
@@ -2543,7 +2589,14 @@
         g.globalCompositeOperation = 'source-over';
       }
       this.drawStars(t, smooth(0.5, 0.85, k));
-      if (k > 0.5) bleedDraw(g, backdrop(1), 0, (1 - smooth(0.5, 1, k)) * 150);
+      // the first stop comes in from close up and shrinks toward the bottom edge, so the Earth falls away below and
+      // never rises to meet the rocket
+      if (k > 0.5) {
+        const p = smooth(0.5, 1, k), s = 1 + (1 - p) * 0.9;
+        g.globalAlpha = smooth(0.5, 0.72, k);
+        bleedDraw(g, backdrop(1), (W - W * s) / 2, W - W * s, W * s);
+        g.globalAlpha = 1;
+      }
       const groundY = 156 + smooth(0.07, 0.34, k) * 150;
       const groundShift = this.lastGround ? groundY - this.lastGround : 0;
       this.lastGround = groundY;
@@ -2565,10 +2618,10 @@
         }
         g.globalAlpha = 1;
       }
-      // the rocket stands on the pad and climbs straight up, then settles where it flies in space
+        // it only ever moves up the scope: off the pad to where it flies in space, while the ground drops away
       const turn = smooth(0.84, 0.97, k);
-      const padY = groundY - 2 - 22.5 * RS;
-      const climbY = k <= 0 ? padY : lerp(padY, 104, smooth(0.06, 0.2, k));
+      const padY = 154 - 22.5 * RS;
+      const climbY = k <= 0 ? padY : lerp(padY, ROCKET.y, smooth(0.06, 0.3, k));
       const shake = !REDUCED && k > 0 && k < 0.08 ? Math.sin(t / 18) * 0.5 : 0;
       const rx = lerp(96 + shake, ROCKET.x, turn), ry = lerp(climbY, ROCKET.y, turn);
       const angle = UP;
@@ -3293,7 +3346,8 @@
             <ul class="rules-tiers">${TIERS.map(t => `<li style="--cls:${t.color}"><b>${t.name}</b><span>+${t.thrust} thrust</span></li>`).join('')}</ul>
           </li>
           <li>Answers count in any common spelling. If an answer doesn't fit, you can give another before the bar runs out. The lightbulb shows one common answer, which flies the shortest way. Running out of time is a misfire and adds no thrust.</li>
-          <li>Today's flight has the same prompts for everyone, and only your first start each day counts. You can take free flights as often as you like. Past flights, under Today's flight, holds the last ${PAST_DAYS} days' flights: one you haven't flown earns points like a free flight, and one you have is practice.</li>
+          ${DAILY_ON ? `<li>Today's flight has the same prompts for everyone, and only your first start each day counts. You can take free flights as often as you like. Past flights, further down the home screen, holds the last ${PAST_DAYS} days' flights: one you haven't flown earns points like a free flight, and one you have is practice.</li>` : '<li>Take a flight as often as you like. Every flight draws fresh prompts, starting with ones you haven\'t seen.</li>'}
+          <li>World rounds are <b>Flags</b>, <b>Country shapes</b> and <b>Capitals</b>. You type the country or the capital, every right answer flies you one stop on, and you have three hearts: a wrong answer or a run-out clock costs one, and the run ends when the last one goes.</li>
           <li>${POINTS_RULE} Rockets in the hangar unlock as your total grows, and unlocking one never uses up points.</li>
         </ol>
         <h2 class="section-title rules-head">Play together</h2>
@@ -3301,8 +3355,8 @@
           <li><b>Online match.</b> Create a match and send the code or link to a friend on another phone. You both get the same prompts at the same time, a notice shows each burn the other lands, and at the end you see who flew further. It needs an internet connection and earns no points.</li>
           <li><b>Space Race.</b> Pass the phone round 2 to 6 players. Everyone answers the same prompt in secret, then the answers are revealed together. When players give the same answer it jams, and its thrust is split between them, rounded down. The most thrust after the last round wins.</li>
           <li><b>Orbit.</b> One prompt goes round the room, and every answer must be new. A repeat, a skip, no answer or an answer the room turns down drops you out of orbit. The last player in orbit wins.</li>
-          <li>In both, an answer that isn't in the logbook goes to a room vote, and counts as ${TIERS[ROOM_TIER].name} if the room says yes. Games together never earn points and never count toward today's flight.</li>
-          <li><b>Flight plans.</b> After a flight, send your ${BURNS} prompts to a friend. They fly the same prompts against your ghost, see both answers after each burn, and can send the board on. Flying one earns points like a free flight. A plan of today's flight counts as your run for today if you haven't started it yet, and is practice if you have.</li>
+          <li>In both, an answer that isn't in the logbook goes to a room vote, and counts as ${TIERS[ROOM_TIER].name} if the room says yes. Games together never earn points.</li>
+          <li><b>Flight plans.</b> After a flight, send your ${BURNS} prompts to a friend. They fly the same prompts against your ghost, see both answers after each burn, and can send the board on. Flying one earns points like any flight.${DAILY_ON ? ' A plan of today\'s flight counts as your run for today if you haven\'t started it yet, and is practice if you have.' : ''}</li>
         </ul>
         <div class="help-more">
           ${!gate && state.screen === 'home' ? '<button type="button" class="btn-line" id="help-tour">Take the tour</button>' : ''}
@@ -3346,7 +3400,7 @@
     if (e.target.closest('#help-tour')) { closeHelp(false); openTour(); return; }
     if (e.target.closest('#help-rate')) { try { window.farfoundRateApp(); } catch (err) { /* the host's store page */ } return; }
     if (e.target.closest('#help-share')) {
-      const text = `Farfound Trivia: the daily trivia game where rare answers fly your rocket further. Free to play: ${SITE_URL}app/`;
+      const text = `Farfound Trivia: the trivia game where rare answers fly your rocket further. Free to play: ${SITE_URL}app/`;
       shareText(text, how => {
         const msg = $('help-msg');
         if (!msg) return;
@@ -3366,7 +3420,7 @@
   const tourSteps = () => [
     { t: 'Welcome aboard', h: `<p class="tour-text">Every flight asks ${BURNS} prompts. Type one answer to each before the ${BURN_MS / 1000}-second bar runs out.</p><p class="tour-eg">Name a city further north than London</p>` },
     { t: 'Rare answers fly further', h: `<p class="tour-text">Any answer that fits adds thrust. The obvious one barely lifts off, and an answer few people think of carries your rocket much further.</p><ul class="rules-tiers">${TIERS.map(t => `<li style="--cls:${t.color}"><b>${t.name}</b><span>+${t.thrust} thrust</span></li>`).join('')}</ul>` },
-    { t: 'A new flight every day', h: `<p class="tour-text"><b>Today's flight</b> has the same ${BURNS} prompts for everyone in the world, and only your first try counts. Come back each day to keep your streak.</p><p class="tour-text">For more, fly a <b>Category</b>, name the country in <b>Flags</b>, or take a free flight as often as you like.</p>` },
+    { t: 'More ways to fly', h: `<p class="tour-text">Take a flight as often as you like: every one draws fresh prompts.</p><p class="tour-text">For more, fly a <b>Category</b>, or try <b>Flags</b>, <b>Country shapes</b> or <b>Capitals</b> with three hearts a run.</p>` },
     { t: 'Stuck, or with friends?', h: `<p class="tour-text">The <b>lightbulb</b> shows one common answer when nothing comes to mind.</p><p class="tour-text">Play a friend in an <b>Online match</b>, or pass the phone round for <b>Space Race</b> and <b>Orbit</b>. The rules are always under the question mark at the top.</p>` },
   ];
   function openTour() {
@@ -3589,6 +3643,28 @@
     else renderHome();
   }
 
+  // line icons for the home tiles, drawn on a 24 grid
+  const TILE_ICONS = {
+    flags: '<path d="M5 21V4"/><path d="M5 4.5h12l-2.5 4 2.5 4H5"/>',
+    shapes: '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z"/><path d="M9 4v14M15 6v14"/>',
+    capitals: '<path d="M3 21h18M4 10h16M12 3l8 7H4l8-7zM6.5 10v11M10 10v11M14 10v11M17.5 10v11"/>',
+    sport: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4.3 3.1-1.6 5H9.300l-1.600-5L12 7.500zM12 3v4.500M3.400 9.300l4.300 1.300M6.300 19l3-3.400M17.700 19l-3-3.400M20.600 9.300l-4.300 1.300"/>',
+    screen: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500L10 9.500z"/>',
+    geo: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.800 2.600 4 5.600 4 9s-1.200 6.400-4 9c-2.800-2.600-4-5.600-4-9s1.200-6.400 4-9z"/>',
+    nature: '<path d="M5 19C5 11 10 6 20 5c-1 10-6 15-14 15"/><path d="M5 19c2-4 5-7 9-9"/>',
+    science: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.800 3h10.400a2 2 0 0 0 1.800-3l-5-9V3M7.500 15h9"/>',
+    history: '<path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/>',
+    food: '<path d="M7 3v8M4.500 3v5a2.500 2.500 0 0 0 5 0V3M7 11v10M17 3c-2 1-3 3.500-3 6.500V13h3zM17 3v18"/>',
+    live: '<rect x="3" y="4" width="7" height="13" rx="1.500"/><rect x="14" y="7" width="7" height="13" rx="1.500"/><path d="M10 9.500h4M10 12.500h4"/>',
+    race: '<path d="M4 21v-6h5.300v6M9.300 21V9h5.400v12M14.700 21v-9H20v9M3 21h18"/>',
+    orbit: '<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.500" transform="rotate(-25 12 12)"/>',
+  };
+  const tileIcon = k => `<svg class="tile-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_ICONS[k] || TILE_ICONS.geo}</svg>`;
+  const QUIZ_BLURB = { flags: 'Name the country', shapes: 'Name the country', capitals: 'Name the capital' };
+  const QUIZ_SIZE = { flags: '194 flags', shapes: '163 outlines', capitals: '194 capitals' };
+
+  // Play online folds its three games away until it is pressed
+  const together = { open: false };
   function renderHome() {
     const today = todayKey();
     const done = store.daily.date === today;
@@ -3597,55 +3673,76 @@
     // a redraw from another tab or the referee check keeps focus on the switch or button it was on
     const had = consoleEl.contains(document.activeElement) ? document.activeElement.id : '';
     bay.msg = bay.held = '';
+    const run = streak();
+    const dailySub = done
+      ? `Flight ${dayNumber(today)} ${store.daily.open ? 'has started' : `reached ${esc(ROUTE[clamp(store.daily.stop | 0, 0, LAST)].name)}`}. Replays are practice.`
+      : `Flight ${dayNumber(today)}, ${prettyDay(today)}. The same ${BURNS} prompts for everyone.`;
+    const quizTile = kind => {
+      const s = quizSaved(kind), best = store[kind + 'Best'];
+      const meta = s ? (s.named ? `Continue, ${s.named} named` : 'Continue your run') : best ? `Best ${best}` : QUIZ_SIZE[kind];
+      return `<button type="button" class="tile" data-quiz="${kind}" aria-label="${esc(QUIZ[kind].name)}. ${esc(QUIZ_BLURB[kind])}, with three hearts a run. ${esc(meta)}">${tileIcon(kind)}<span class="tile-name">${esc(QUIZ[kind].name)}</span><span class="tile-meta">${esc(meta)}</span></button>`;
+    };
+    const kinds = Object.keys(QUIZ), open = kinds.filter(k => quizSaved(k));
+    const gold = goldNow();
+    app.classList.toggle('is-gold', gold);
     consoleEl.innerHTML = `
-      <div>
+      <div class="home-head">
         <h1 class="title">Farfound</h1>
-        <p class="lede">Give answers that few people would think of. Rare answers burn more thrust, and your rocket flies further along ${LAST} real stops between a launch pad on Earth and the Andromeda galaxy.</p>
+        <p class="lede">${gold && QUIZ[store.goldKind] ? `Golden day. You named every one in ${esc(QUIZ[store.goldKind].name)}.` : 'Rare answers fly your rocket further.'}</p>
       </div>
-      <button type="button" class="btn btn-wide" id="btn-launch">Launch</button>
-      <div class="today">
-        <button type="button" class="mode${done ? ' is-done' : ''}" id="btn-daily">
-          <span class="mode-name">Today's flight</span>
-          <span class="mode-desc">${done ? `Flight ${dayNumber(today)} ${store.daily.open ? 'has started' : `reached ${esc(ROUTE[clamp(store.daily.stop | 0, 0, LAST)].name)}`}. Replays are practice.` : `Flight ${dayNumber(today)} for ${prettyDay(today)}. Everyone gets the same ${BURNS} prompts.`}${streak() > 1 ? ` You're on a ${streak()}-day streak.` : ''}</span>
-          ${card ? `<span class="mode-desc"><b>Space anniversary.</b> ${esc(occasionLine(card.occasion))}</span>` : ''}
-        </button>
-        <div class="today-foot">
-          ${done ? `<p class="next-flight" id="next-home">${nextFlightText()}</p>` : ''}
-          ${pastHtml()}
-        </div>
+      <div class="home-stats">
+        ${DAILY_ON ? `<div><b>${num(run)}</b><span>Day streak</span></div>` : `<div><b>${num(store.flights)}</b><span>Flights flown</span></div>`}
+        <div><b>${num(store.points)}</b><span>Points</span></div>
+        <div><b class="is-word">${store.best ? esc(ROUTE[store.best].name) : 'Launch pad'}</b><span>Furthest stop</span></div>
       </div>
-      ${hangarButton()}
-      <section class="cats" aria-labelledby="cats-title">
+      <div class="home-main">
+        ${DAILY_ON ? `<button type="button" class="${done ? 'btn-line' : 'btn'} btn-wide home-cta" id="btn-daily"><span class="cta-name">Today's flight</span><span class="cta-sub">${dailySub}</span></button>` : ''}
+        <button type="button" class="${done || !DAILY_ON ? 'btn' : 'btn-line'} btn-wide home-cta" id="btn-launch"><span class="cta-name">${DAILY_ON ? 'Free flight' : 'Launch'}</span><span class="cta-sub">${DAILY_ON ? 'Fresh prompts, as often as you like.' : `${BURNS} prompts. Rare answers fly furthest.`}</span></button>
+        ${DAILY_ON && done ? `<p class="next-flight is-home" id="next-home">${nextFlightText()}</p>` : ''}
+        ${DAILY_ON && card ? `<p class="home-note"><b>Space anniversary.</b> ${esc(occasionLine(card.occasion))}</p>` : ''}
+      </div>
+      <section class="home-sec" aria-labelledby="quiz-title">
+        <h2 class="section-title" id="quiz-title">World rounds <span>Three hearts a run</span></h2>
+        <div class="tiles is-3">${kinds.map(quizTile).join('')}</div>
+        ${open.length ? `<p class="foot home-new">Start a new run: ${open.map(k => `<button type="button" class="link-btn" data-quiz-new="${k}">${esc(QUIZ[k].name)}</button>`).join(' ')}</p>` : ''}
+      </section>
+      <section class="home-sec cats" aria-labelledby="cats-title">
         <h2 class="section-title" id="cats-title">Categories</h2>
-        <div class="modes">
-          ${CATEGORIES.filter(c => !c.hidden && categoryReady(c.key)).map(c => `<button type="button" class="mode" data-cat="${esc(c.key)}"><span class="mode-name">${esc(c.name)}</span><span class="mode-desc">${esc(c.blurb || '')}</span></button>`).join('')}
-          <button type="button" class="mode" id="btn-flags"><span class="mode-name">Flags</span><span class="mode-desc">${flagsSaved() ? `Continue your run: ${flagsSaved().named} named, ${flagsSaved().hints} hint${flagsSaved().hints === 1 ? '' : 's'} left.` : 'Name the country. Every right answer flies you on; one wrong answer ends the run.'}${store.flagsBest ? ` Your best is ${store.flagsBest}.` : ''}</span></button>
+        <div class="tiles is-2">
+          ${CATEGORIES.filter(c => !c.hidden && categoryReady(c.key)).map(c => `<button type="button" class="tile" data-cat="${esc(c.key)}" aria-label="${esc(c.name)}. ${esc(c.blurb || '')}">${tileIcon(c.key)}<span class="tile-name">${esc(c.name)}</span></button>`).join('')}
         </div>
-        ${flagsSaved() ? '<p class="foot"><button type="button" class="link-btn" id="btn-flags-new">Start a new Flags run</button></p>' : ''}
       </section>
-      <section class="together" aria-labelledby="together-title">
-        <h2 class="section-title" id="together-title">Play together</h2>
-        <div class="modes">
-          <button type="button" class="mode" id="btn-live"><span class="mode-name">Online match</span><span class="mode-desc">Play a friend on another phone. The same ${BURNS} questions at the same time, and you watch each other fly.</span></button>
-          <button type="button" class="mode" id="btn-race"><span class="mode-name">Space Race</span><span class="mode-desc">Pass the phone, 2 to 6 players. Same prompt for everyone, answers revealed together.</span></button>
-          <button type="button" class="mode" id="btn-orbit"><span class="mode-name">Orbit</span><span class="mode-desc">One prompt goes round the room. Every answer must be new.</span></button>
+      <section class="home-sec together">
+        <h2 class="bay-title"><button type="button" class="btn-line btn-wide home-fold" id="together-head" aria-expanded="${together.open}" aria-controls="together-body"><span class="cta-name">Play online</span>${CHEVRON_SVG}</button></h2>
+        <div id="together-body"${together.open ? '' : ' hidden'}>
+          <div class="tiles is-3">
+            <button type="button" class="tile" id="btn-live" aria-label="Online match. Play a friend on another phone: the same ${BURNS} questions at the same time.">${tileIcon('live')}<span class="tile-name">Online match</span><span class="tile-meta">Two phones</span></button>
+            <button type="button" class="tile" id="btn-race" aria-label="Space Race. Pass the phone, 2 to 6 players. The same prompt for everyone, answers revealed together.">${tileIcon('race')}<span class="tile-name">Space Race</span><span class="tile-meta">Pass the phone</span></button>
+            <button type="button" class="tile" id="btn-orbit" aria-label="Orbit. One prompt goes round the room, and every answer must be new.">${tileIcon('orbit')}<span class="tile-name">Orbit</span><span class="tile-meta">Round the room</span></button>
+          </div>
+          ${pasteHtml()}
         </div>
-        ${pasteHtml()}
       </section>
+      ${hangarButton()}
+      ${DAILY_ON ? `<div class="bay">${pastHtml()}</div>` : ''}
       <div class="card">
         <h2 class="section-title">The route</h2>
         <ol class="reach">${ROUTE.map((r, i) => `<li class="${i <= store.best ? 'is-reached' : ''}${i === store.best && i > 0 ? ' is-best' : ''}" title="${i}. ${esc(r.name)}">${iconImg(i, esc(r.name))}</li>`).join('')}</ol>
         <p class="legend-note">${store.best ? `Your record is <b>${esc(ROUTE[store.best].name)}</b>, ${esc(milesText(ROUTE[store.best].miles))} from Earth.` : `The route has ${LAST} stops between the launch pad and Andromeda.`}</p>
       </div>
-      <p class="foot">${judgeLine}</p>
       ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the app</a></p>` : ''}`;
     nextClock.day = today;
     fillIcons(consoleEl);
     $('btn-launch').addEventListener('click', () => launch('free'));
-    $('btn-daily').addEventListener('click', () => launch('daily'));
-    $('past-head').addEventListener('click', () => openPast(!pastOpen()));
+    if ($('btn-daily')) $('btn-daily').addEventListener('click', () => launch('daily'));
+    if ($('past-head')) $('past-head').addEventListener('click', () => openPast(!pastOpen()));
     for (const b of consoleEl.querySelectorAll('.past-fly')) b.addEventListener('click', () => flyPast(b.dataset.day));
     $('btn-hangar').addEventListener('click', e => openHangar(e.currentTarget));
+    $('together-head').addEventListener('click', () => {
+      together.open = !together.open;
+      $('together-head').setAttribute('aria-expanded', String(together.open));
+      $('together-body').hidden = !together.open;
+    });
     $('btn-live').addEventListener('click', () => openLive());
     $('btn-race').addEventListener('click', () => openParty('race'));
     $('btn-orbit').addEventListener('click', () => openParty('orbit'));
@@ -3657,8 +3754,8 @@
       announce('Loading the questions.');
       loadCatPrompts().then(() => { b.removeAttribute('aria-busy'); go(); });
     });
-    $('btn-flags').addEventListener('click', () => openFlags(true));
-    if ($('btn-flags-new')) $('btn-flags-new').addEventListener('click', () => openFlags(false));
+    for (const b of consoleEl.querySelectorAll('[data-quiz]')) b.addEventListener('click', () => openFlags(b.dataset.quiz, true));
+    for (const b of consoleEl.querySelectorAll('[data-quiz-new]')) b.addEventListener('click', () => openFlags(b.dataset.quizNew, false));
     wirePaste();
     if (had && $(had)) $(had).focus({ preventScroll: true });
   }
@@ -3711,7 +3808,7 @@
     const today = todayKey();
     cancelCheck();
     app.inert = false;
-    const asDaily = mode === 'daily' || (mode === 'duel' && planIsToday(plan));
+    const asDaily = DAILY_ON && (mode === 'daily' || (mode === 'duel' && planIsToday(plan)));
     const practice = asDaily ? store.daily.date === today : mode === 'past' && flownBefore(day);
     const run = { mode, prompts: [], results: [], stop: 0, thrust: 0, firsts: 0, daily: asDaily ? today : null, practice };
     // the first start of today's flight is the one that counts, even if it is abandoned, and so is a past flight's
@@ -4184,7 +4281,7 @@
     if (state.run === run) finish();
   }
 
-  // The same break at the end of the other games: Flags, a Space Race and an online match.
+  // The same break at the end of the other games: a Flags, Country shapes or Capitals run, a Space Race and an online match.
   // `then` runs once the ad has gone, or at once where there is none.
   async function afterAd(name, then) {
     if (state.adPending) return;
@@ -4336,13 +4433,13 @@
   // farfoundtrivia.com is the game's own site; links there open the iPhone app when it is installed (universal links)
   const SITE_URL = 'https://farfoundtrivia.com/';
   const PLAY_URL = `${SITE_URL}play/`;
-  const SHARE_URL = `${PLAY_URL}#today`;
+  const SHARE_URL = DAILY_ON ? `${PLAY_URL}#today` : PLAY_URL;
   const MARKS = ['\u{1F30D}', '\u{1F6EB}', '\u{1F319}', '\u2B50', '\u{1FA90}']; // by tier: Down to Earth to Out of this World
   const MARK_OFF = '\u{1F4AB}', MARK_MISS = '\u{1F4A8}'; // off the charts; no answer
   function resultText(run) {
     // a flight plan names its day: today's when it counted as today's flight, else an earlier day's, flown again
     const day = run.daily || run.past || (run.plan && run.plan.day) || null;
-    const head = !day ? 'Farfound free flight' : `Farfound Flight ${dayNumber(day)}${!isDaily(run) ? ' replay' : run.practice ? ' practice' : ''}`;
+    const head = !day ? (DAILY_ON ? 'Farfound free flight' : 'Farfound flight') : `Farfound Flight ${dayNumber(day)}${!isDaily(run) ? ' replay' : run.practice ? ' practice' : ''}`;
     const marks = run.results.slice(0, BURNS).map(r => (r.tier < 0 ? MARK_MISS : r.offCharts ? MARK_OFF : MARKS[r.tier]));
     while (marks.length < BURNS) marks.push(MARK_MISS); // burns the flight was ended before
     const n = streak();
@@ -5076,7 +5173,7 @@
     else openToday();
   }
   function openToday() {
-    if (state.screen === 'home' && store.daily.date !== todayKey() && helpEl.hidden && hangarEl.hidden && !planView.open) openHelp('daily');
+    if (DAILY_ON && state.screen === 'home' && store.daily.date !== todayKey() && helpEl.hidden && hangarEl.hidden && !planView.open) openHelp('daily');
   }
   addEventListener('hashchange', openHash);
 
@@ -5874,33 +5971,49 @@
     if (log && log.textContent !== logText) log.textContent = logText;
   }
 
-  // ---------- Flags: name the country, and one wrong answer ends the run ----------
-  // The flags load only when the round first opens (farfound-flags.js). Each right answer flies the rocket one stop on;
-  // another country's name, or the clock running out, ends the run. A word that names no country costs only time.
-  const FLAG_MS = 20000;
-  let FLAGS = null;
-  const FLAG_HINTS = 3; // per run: each names the flag's continent and first letter, one per flag
-  const flags = { order: [], i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hinted: false, phase: 'idle', deadline: 0, lastSecs: 0, prevT: 0 };
-  // A run left part way is kept, so the Flags button can carry on from the same flag with the time that was left (no
-  // fresh clock to look a flag up with), the count, the stop and the hints. It goes once the run ends.
+  // ---------- Flags, Country shapes and Capitals: one round, three decks ----------
+  // Each deck loads only when its round first opens. Every right answer flies the rocket one stop on. A run has three
+  // hearts: a wrong answer, or the clock running out, costs one, and the run ends when the last one goes. A word that
+  // names nothing in the deck costs only time.
+  const FLAG_MS = 20000, HEARTS = 3;
+  const QUIZ = {
+    flags: { name: 'Flags', file: 'farfound-flags.js', data: 'FARFOUND_FLAGS', one: 'flag', many: 'flags', ask: () => 'Whose flag is this?', box: 'Type the country', label: 'The country', alt: 'A country\'s flag', none: 'That isn\'t a country name. Try again.', was: f => `This was the flag of ${withThe(f.name)}.` },
+    shapes: { name: 'Country shapes', file: 'farfound-shapes.js', data: 'FARFOUND_SHAPES', one: 'country', many: 'countries', ask: () => 'Which country is this?', box: 'Type the country', label: 'The country', alt: 'A country\'s outline', none: 'That isn\'t a country name. Try again.', was: f => `This was ${withThe(f.name)}.` },
+    capitals: { name: 'Capitals', file: 'farfound-capitals.js', data: 'FARFOUND_CAPITALS', one: 'capital', many: 'capitals', ask: f => `What is the capital of ${withThe(f.country)}?`, box: 'Type the capital', label: 'The capital city', alt: '', none: 'That isn\'t a capital city. Try again.', was: f => `The capital of ${withThe(f.country)} is ${f.name}.` },
+  };
+  // country names that read with "the" in a sentence
+  const THE_NAMES = /^(United |Netherlands$|Philippines$|Bahamas$|Gambia$|Maldives$|Comoros$|Seychelles$|Czech Republic$|Dominican Republic$|Central African Republic$|Democratic Republic|Republic of|Solomon Islands$|Marshall Islands$|Ivory Coast$|Vatican City$)/;
+  const withThe = name => (THE_NAMES.test(name) ? `the ${name}` : name);
+  const QUIZ_DECKS = {};
+  // naming a whole deck turns the home screen gold for a day
+  const GOLD_MS = 24 * 60 * 60 * 1000;
+  const goldNow = () => store.goldUntil > Date.now();
+  const FLAG_HINTS = 3; // per run: each gives the first letter (and the continent, for a flag or an outline), one per card
+  const flags = { kind: 'flags', deck: [], order: [], i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, hinted: false, phase: 'idle', deadline: 0, lastSecs: 0, prevT: 0 };
+  const quizNow = () => QUIZ[flags.kind];
+  // A run left part way is kept, so its button can carry on from the same card with the time that was left (no fresh
+  // clock to look an answer up with), the count, the stop, the hints and the hearts. It goes once the run ends.
   function saveFlagsRun(left = Math.max(0, flags.deadline - performance.now())) {
-    store.flagsRun = { codes: flags.order.map(f => f.code), i: flags.i, named: flags.named, stop: flags.stop, hints: flags.hints, left: Math.round(left) };
+    store[flags.kind + 'Run'] = { codes: flags.order.map(f => f.code), i: flags.i, named: flags.named, stop: flags.stop, hints: flags.hints, hearts: flags.hearts, left: Math.round(left) };
     save();
   }
-  const flagsSaved = () => (store.flagsRun ? { named: whole(store.flagsRun.named), hints: clamp(store.flagsRun.hints | 0, 0, FLAG_HINTS) } : null);
+  const heartsOf = s => (Number.isInteger(s.hearts) ? clamp(s.hearts, 1, HEARTS) : HEARTS);
+  const quizSaved = kind => { const s = store[kind + 'Run']; return s ? { named: whole(s.named), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s) } : null; };
   addEventListener('pagehide', () => { if (state.screen === 'flags' && flags.phase === 'scan') saveFlagsRun(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state.screen === 'flags' && flags.phase === 'scan') saveFlagsRun(); });
-  function loadFlags() {
-    const build = () => (FLAGS = list(window.FARFOUND_FLAGS).filter(r => Array.isArray(r) && r.length >= 3).map(([code, names, svg, level, region]) => {
-      const all = String(names).split('=').map(n => n.trim()).filter(Boolean);
-      return { code: String(code), name: all[0], keys: all.map(key).filter(Boolean), svg: String(svg), level: clamp(Math.round(Number(level) || 4), 1, 5), region: String(region || '') };
-    }));
-    if (FLAGS) return Promise.resolve(FLAGS);
-    if (window.FARFOUND_FLAGS) return Promise.resolve(build());
+  // flags and outlines: [code, names, picture, level, region]; capitals: [code, country, names, level, region]
+  function loadDeck(kind) {
+    const q = QUIZ[kind];
+    const build = () => (QUIZ_DECKS[kind] = list(window[q.data]).filter(r => Array.isArray(r) && r.length >= 3).map(r => {
+      const caps = kind === 'capitals', all = String(caps ? r[2] : r[1]).split('=').map(n => n.trim()).filter(Boolean);
+      return { code: String(r[0]), name: all[0], keys: all.map(key).filter(Boolean), svg: caps ? '' : String(r[2]), country: caps ? String(r[1]) : '', level: clamp(Math.round(Number(r[3]) || 4), 1, 5), region: String(r[4] || '') };
+    }).filter(f => f.name && f.keys.length));
+    if (QUIZ_DECKS[kind]) return Promise.resolve(QUIZ_DECKS[kind]);
+    if (window[q.data]) return Promise.resolve(build());
     return new Promise((res, rej) => {
       const el = document.createElement('script');
-      el.src = 'farfound-flags.js';
-      el.onload = () => (window.FARFOUND_FLAGS ? res(build()) : rej(new Error('no flags')));
+      el.src = q.file;
+      el.onload = () => (window[q.data] ? res(build()) : rej(new Error('no deck')));
       el.onerror = rej;
       document.head.appendChild(el);
     });
@@ -5922,17 +6035,17 @@
     const k = key(text), right = flags.order[flags.i];
     if (!k) return { kind: 'empty' };
     if (flagHit(k, right) === 2) return { kind: 'right' };
-    const other = FLAGS.find(f => f !== right && flagHit(k, f) === 2);
+    const other = flags.deck.find(f => f !== right && flagHit(k, f) === 2);
     if (other) return { kind: 'wrong', other };
     if (flagHit(k, right)) return { kind: 'right' };
-    const near = FLAGS.find(f => f !== right && flagHit(k, f));
+    const near = flags.deck.find(f => f !== right && flagHit(k, f));
     return near ? { kind: 'wrong', other: near } : { kind: 'none' };
   }
-  // A run gets harder as it goes: 10 very easy flags, 10 easy, 20 medium, 30 hard, then the very hard ones, each stage
+  // A run gets harder as it goes: 10 very easy cards, 10 easy, 20 medium, 30 hard, then the very hard ones, each stage
   // drawn at random from a bigger group so runs differ, then whatever is left
   const FLAG_STAGES = [[1, 10], [2, 10], [3, 20], [4, 30], [5, Infinity]];
-  function flagOrder() {
-    const left = shuffle(FLAGS.slice()), out = [];
+  function flagOrder(deck) {
+    const left = shuffle(deck.slice()), out = [];
     for (const [level, n] of FLAG_STAGES) {
       const pick = left.filter(f => f.level === level).slice(0, n);
       out.push(...pick);
@@ -5940,11 +6053,18 @@
     }
     return [...out, ...left];
   }
-  // resume: carry on a saved run if there is one; a run that no longer fits the flags starts afresh
-  async function openFlags(resume = true) {
+  const HEART_PATH = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z';
+  // lost: the heart that has just gone, which drops out as the card appears
+  const heartsHtml = (lost = false) => `<span class="hearts" role="img" aria-label="${flags.hearts} of ${HEARTS} hearts left">${Array.from({ length: HEARTS }, (_, i) => `<svg class="heart${i < flags.hearts ? '' : ' is-lost'}${lost && i === flags.hearts ? ' is-going' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART_PATH}"/></svg>`).join('')}</span>`;
+  const heartsText = () => `${flags.hearts} heart${flags.hearts === 1 ? '' : 's'} left`;
+  const cardNo = () => `${quizNow().one[0].toUpperCase()}${quizNow().one.slice(1)} ${flags.i + 1}`;
+  const quizPicture = (f, small = false) => (f.svg ? `<div class="flag-frame${flags.kind === 'shapes' ? ' is-shape' : ''}${small ? ' is-small' : ''}" role="img" aria-label="${esc(small ? quizNow().was(f) : quizNow().alt)}">${f.svg}</div>` : '');
+  // resume: carry on a saved run if there is one; a run that no longer fits the deck starts afresh
+  async function openFlags(kind = 'flags', resume = true) {
     Sound.unlock();
-    try { await loadFlags(); } catch (e) { announce('The flags could not load. Try again in a moment.'); return; }
-    if (!FLAGS.length) return;
+    let deck;
+    try { deck = await loadDeck(kind); } catch (e) { announce('The round could not load. Try again in a moment.'); return; }
+    if (!deck.length) return;
     cancelCheck();
     clearLive();
     endParty();
@@ -5955,13 +6075,15 @@
     logEl.hidden = true;
     app.classList.remove('is-home');
     window.scrollTo(0, 0);
-    const s = resume ? store.flagsRun : null, byCode = new Map(FLAGS.map(f => [f.code, f]));
+    flags.kind = kind;
+    flags.deck = deck;
+    const s = resume ? store[kind + 'Run'] : null, byCode = new Map(deck.map(f => [f.code, f]));
     const order = s ? s.codes.map(c => byCode.get(c)) : null;
     let left = FLAG_MS;
-    if (order && order.length === FLAGS.length && order.every(Boolean)) {
-      Object.assign(flags, { order, i: clamp(s.i, 0, order.length - 1), named: whole(s.named), stop: clamp(s.stop | 0, 0, LAST), hints: clamp(s.hints | 0, 0, FLAG_HINTS) });
+    if (order && order.length === deck.length && order.every(Boolean)) {
+      Object.assign(flags, { order, i: clamp(s.i, 0, order.length - 1), named: whole(s.named), stop: clamp(s.stop | 0, 0, LAST), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s) });
       left = clamp(Number(s.left) || FLAG_MS, 1000, FLAG_MS);
-    } else Object.assign(flags, { order: flagOrder(), i: 0, named: 0, stop: 0, hints: FLAG_HINTS });
+    } else Object.assign(flags, { order: flagOrder(deck), i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS });
     if (scene.cine) { scene.cine = null; $('caption-slot').innerHTML = ''; }
     scene.calm();
     scene.setStop(flags.stop);
@@ -5970,7 +6092,7 @@
     showFlag(left);
   }
   function showFlag(left = FLAG_MS) {
-    const f = flags.order[flags.i];
+    const f = flags.order[flags.i], q = quizNow();
     if (!f) { endFlags('all'); return; }
     Object.assign(flags, { phase: 'scan', deadline: performance.now() + left, lastSecs: 0, hinted: false });
     saveFlagsRun(left);
@@ -5978,32 +6100,34 @@
     signalFill.classList.remove('is-low');
     signalFill.style.transform = `scaleX(${left / FLAG_MS})`;
     signalNum.textContent = String(Math.ceil(left / 1000));
-    readout.textContent = `Flags ${flags.named}`;
+    readout.textContent = `${q.name} ${flags.named}`;
+    setHud();
+    const ask = f.country ? `What is the capital of ${THE_NAMES.test(f.country) ? 'the ' : ''}<b class="ask-name">${esc(f.country)}</b>?` : esc(q.ask(f));
     consoleEl.innerHTML = `
       <div class="card">
-        <p class="eyebrow"><span>Flags</span><span>Flag ${flags.i + 1}</span></p>
-        <div class="flag-row">
-          <div class="flag-frame" role="img" aria-label="A country's flag">${f.svg}</div>
-          <h2 class="prompt" id="prompt-text" tabindex="-1">Whose flag is this?</h2>
+        <p class="eyebrow"><span>${esc(cardNo())}</span>${heartsHtml()}</p>
+        <div class="flag-row${f.svg ? '' : ' is-text'}">
+          ${quizPicture(f)}
+          <h2 class="prompt" id="prompt-text" tabindex="-1">${ask}</h2>
         </div>
       </div>
       <form class="answer-row" id="flag-form" autocomplete="off">
-        <label class="sr-only" for="flag-answer">The country</label>
-        <input id="flag-answer" maxlength="60" placeholder="Type the country" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="send" dir="auto" aria-describedby="prompt-text flag-feedback">
+        <label class="sr-only" for="flag-answer">${esc(q.label)}</label>
+        <input id="flag-answer" maxlength="60" placeholder="${esc(q.box)}" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="send" dir="auto" aria-describedby="prompt-text flag-feedback">
         <button class="btn" type="submit" id="flag-go">${flags.stop === 0 ? 'Ignite' : 'Burn'}</button>
         <button class="icon-btn hint-btn${flags.hints ? '' : ' is-used'}" type="button" id="flag-hint" aria-label="Hint, ${flags.hints} left"${flags.hints ? '' : ' disabled'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg><span class="hint-count" aria-hidden="true">${flags.hints}</span></button>
       </form>
-      <p class="feedback" id="flag-feedback">One wrong country ends the run.</p>`;
+      <p class="feedback" id="flag-feedback">A wrong answer costs a heart.</p>`;
     const input = $('flag-answer');
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); });
     $('flag-form').addEventListener('submit', e => { e.preventDefault(); flagAnswer(input.value); });
     // pressing Burn keeps the box focused: otherwise the answer row drops back down the page mid-press and the tap misses
     $('flag-go').addEventListener('mousedown', e => { if (document.activeElement === input) e.preventDefault(); });
     $('flag-hint').addEventListener('click', () => flagHint(f));
-    announce(`Flag ${flags.i + 1}. Whose flag is this?`);
+    announce(`${cardNo()}. ${q.ask(f)} ${heartsText()}.`);
     focusAnswer(input);
   }
-  // the continent and first letter, once per flag and up to FLAG_HINTS a run
+  // once per card and up to FLAG_HINTS a run
   function flagHint(f) {
     const b = $('flag-hint');
     if (flags.phase !== 'scan' || flags.hinted || flags.hints <= 0 || !b) return;
@@ -6013,9 +6137,9 @@
     b.classList.add('is-used');
     b.setAttribute('aria-label', `Hint, ${flags.hints} left`);
     b.querySelector('.hint-count').textContent = String(flags.hints);
-    const fb = $('flag-feedback');
+    const fb = $('flag-feedback'), first = f.name[0].toUpperCase();
     fb.className = 'feedback is-hint';
-    fb.textContent = `${f.region ? `In ${f.region}, s` : 'S'}tarts with ${f.name[0].toUpperCase()}.`;
+    fb.textContent = f.country ? `Starts with ${first} and has ${[...f.name.replace(/[^\p{L}]/gu, '')].length} letters.` : `${f.region ? `In ${f.region}, s` : 'S'}tarts with ${first}.`;
     announce(`${fb.textContent} ${flags.hints} hint${flags.hints === 1 ? '' : 's'} left.`);
     saveFlagsRun();
   }
@@ -6025,13 +6149,13 @@
     if (r.kind === 'empty') return;
     if (r.kind === 'none') {
       fb.className = 'feedback is-error';
-      fb.textContent = 'That isn\'t a country name. Try again.';
+      fb.textContent = quizNow().none;
       announce(fb.textContent);
       Sound.refuse();
       $('flag-answer').select();
       return;
     }
-    if (r.kind === 'wrong') { endFlags('wrong', r.other); return; }
+    if (r.kind === 'wrong') { flagMiss('wrong', r.other); return; }
     const f = flags.order[flags.i], from = flags.stop, to = Math.min(LAST, from + 1);
     flags.phase = 'fly';
     flags.named += 1;
@@ -6040,7 +6164,7 @@
     fb.textContent = `Yes, ${f.name}.`;
     $('flag-answer').disabled = true;
     $('flag-go').disabled = true;
-    readout.textContent = `Flags ${flags.named}`;
+    readout.textContent = `${quizNow().name} ${flags.named}`;
     announce(`Yes, ${f.name}. ${flags.named} named.`);
     flags.i += 1;
     flags.stop = to;
@@ -6055,32 +6179,70 @@
       scene.fly(from, to, TIERS[0].color, () => setTimeout(next, 250));
     } else setTimeout(next, 700); // past Andromeda the count still climbs
   }
-  function endFlags(why, other = null) {
-    const f = flags.order[flags.i], prev = store.flagsBest || 0;
-    flags.phase = 'over';
+  // a wrong answer or a run-out clock: a heart goes, the right answer shows, and the run carries on while one is left
+  function flagMiss(why, other = null) {
+    flags.hearts -= 1;
+    if (flags.hearts <= 0) { endFlags(why, other); return; }
+    const f = flags.order[flags.i], q = quizNow();
+    flags.phase = 'miss';
     signal.classList.add('is-off');
-    store.flagsBest = Math.max(prev, flags.named);
-    store.flagsRun = null;
-    save();
-    if (why !== 'all') { scene.sputter(); Sound.misfire(); Buzz.go([30, 40, 30]); }
-    const head = why === 'all' ? 'Every flag named.' : why === 'time' ? 'Time ran out.' : `Not ${other.name}.`;
-    const line = why === 'all' ? `You named all ${flags.named} flags.` : `This was the flag of ${f.name}.`;
-    const tally = `You named <b>${flags.named}</b> flag${flags.named === 1 ? '' : 's'}.${flags.named > prev ? ' A new best.' : ` Your best is ${store.flagsBest}.`}`;
+    flags.i += 1;
+    saveFlagsRun(FLAG_MS); // a reload carries on at the next card
+    flags.i -= 1;
+    scene.sputter(); Sound.misfire(); Buzz.go([30, 40, 30]);
+    setHud();
+    const head = why === 'time' ? 'Time ran out.' : `Not ${other.name}.`;
     consoleEl.innerHTML = `
       <div class="card">
-        <p class="eyebrow"><span>Flags</span><span>Run over</span></p>
+        <p class="eyebrow"><span>${esc(cardNo())}</span>${heartsHtml(true)}</p>
         <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
-        ${why !== 'all' ? `<div class="flag-frame is-small" role="img" aria-label="The flag of ${esc(f.name)}">${f.svg}</div>` : ''}
+        ${quizPicture(f, true)}
+        <p class="note">${esc(q.was(f))}</p>
+        <p class="note is-drain">You lost a heart. ${esc(heartsText())}.</p>
+      </div>
+      <button type="button" class="btn btn-wide" id="flags-next">Keep flying</button>`;
+    $('flags-next').addEventListener('click', () => { if (state.screen === 'flags' && flags.phase === 'miss') { flags.i += 1; showFlag(); } });
+    announce(`${head} ${q.was(f)} ${heartsText()}.`);
+    $('prompt-text').focus({ preventScroll: true });
+  }
+  function endFlags(why, other = null) {
+    const f = flags.order[flags.i], q = quizNow(), kind = flags.kind, prev = store[kind + 'Best'] || 0;
+    flags.phase = 'over';
+    signal.classList.add('is-off');
+    store[kind + 'Best'] = Math.max(prev, flags.named);
+    store[kind + 'Run'] = null;
+    if (why === 'all') { store.goldUntil = Date.now() + GOLD_MS; store.goldKind = kind; }
+    save();
+    if (why !== 'all') { scene.sputter(); Sound.misfire(); Buzz.go([30, 40, 30]); }
+    setHud();
+    const head = why === 'all' ? 'Every one named.' : why === 'time' ? 'Time ran out.' : `Not ${other.name}.`;
+    const line = why === 'all' ? `You named all ${flags.named} ${q.many}.` : q.was(f);
+    const tally = `You named <b>${flags.named}</b> ${flags.named === 1 ? q.one : q.many}.${flags.named > prev ? ' A new best.' : ` Your best is ${store[kind + 'Best']}.`}`;
+    consoleEl.innerHTML = `
+      <div class="card">
+        <p class="eyebrow"><span>Run over</span>${heartsHtml(why !== 'all')}</p>
+        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
+        ${why !== 'all' ? quizPicture(f, true) : ''}
         <p class="note">${esc(line)}</p>
-        <p class="note">${tally}</p>
+        ${why !== 'all' ? '<p class="note is-drain">That was your last heart.</p>' : '<p class="note is-gold-note">Your home screen turns gold for a day.</p>'}
+        <p class="note quiz-tally">${tally}${flags.stop ? ` Your rocket reached ${esc(ROUTE[flags.stop].name)}.` : ''}</p>
       </div>
       <button type="button" class="btn btn-wide" id="flags-again">Fly again</button>
-      <button type="button" class="btn-line btn-wide" id="flags-home">Home</button>`;
+      <div class="log-actions quiz-actions">
+        <button type="button" class="btn-line" id="flags-share">Share</button>
+        <button type="button" class="btn-line" id="flags-home">Home</button>
+      </div>
+      <p class="plan-msg" id="flags-share-msg"></p>`;
     // one ad for a finished run, whichever way the player leaves it
     const leave = then => () => { if (flags.adShown) then(); else { flags.adShown = true; afterAd('flags_over', then); } };
     flags.adShown = false;
-    $('flags-again').addEventListener('click', leave(() => openFlags(false)));
+    $('flags-again').addEventListener('click', leave(() => openFlags(kind, false)));
     $('flags-home').addEventListener('click', leave(() => showHome(true)));
+    const named = flags.named, text = `I named ${named} ${named === 1 ? q.one : q.many} in a row in ${q.name} on Farfound Trivia. Can you beat that? ${SITE_URL}app/`;
+    $('flags-share').addEventListener('click', () => {
+      Sound.unlock();
+      shareText(text, how => { const m = $('flags-share-msg'); if (m) m.textContent = how === 'copied' ? 'Result copied' : how === 'manual' ? text : ''; });
+    });
     announce(`${head} ${line} You named ${flags.named}.`);
     $('prompt-text').focus({ preventScroll: true });
   }
@@ -6100,7 +6262,7 @@
       if (secs === 10 || secs === 5) announce(`${secs} seconds left`);
       if (low && secs > 0) Sound.tick();
     }
-    if (left <= 0) endFlags('time');
+    if (left <= 0) flagMiss('time');
   }
 
   // ---------- online match: two phones, the same 8 prompts, each one at the same moment ----------
@@ -6509,7 +6671,7 @@
     askEl.innerHTML = `
       <div class="card ask-card">
         <h1 class="log-title" id="ask-title" tabindex="-1">Close Farfound?</h1>
-        <p class="log-sub" id="ask-text">Your points, rockets and streak are saved on this phone.</p>
+        <p class="log-sub" id="ask-text">Your points and rockets are saved on this phone.</p>
         <div class="log-actions">
           <button type="button" class="btn" id="ask-stay">Keep playing</button>
           <button type="button" class="btn-line" id="ask-leave">Close</button>
@@ -6520,7 +6682,7 @@
     $('ask-stay').addEventListener('click', () => closeAsk(false));
     $('ask-leave').addEventListener('click', () => closeAsk(true));
     $('ask-title').focus();
-    announce('Close Farfound? Your points, rockets and streak are saved on this phone.');
+    announce('Close Farfound? Your points and rockets are saved on this phone.');
   }
   function closeExitAsk(leave) {
     ask.open = false;
@@ -6642,7 +6804,7 @@
   }
 
   function start(data) {
-    if (/[?&]debug\b/.test(location.search)) window.__ff = { liveNow: () => live, categoryPool, drawCategory, flags, openFlags, backdrop, icon, iconCanvas, ROUTE, scene, ART, drawShowcase, ROCKETS, store, lookup, promptNudge, PROMPTS, BY_ID, DRAWABLE, PACK_LIST, DAY_CARDS, flightFor, BAY, bayOn, drawPrompts, freePool, LEG, AT, placeOf, drawRocket, key, TIERS, TIER_MAP, partyNow: () => party, state, plan: { PLAN_URL, toB64url, fromB64url, planPayload, readPlan, checkPlan, planLink, planOf, planMessage, planToday, myBurns, ghostThrust, ghost }, growth: { resultText, nextFlightText, pastDays, longestRun, streak, dayNumber, todayKey, SITE_URL, PLAY_URL, SHARE_URL, APP_URL, onWeb, freePool, flownBefore, bare, UNLISTED } };
+    if (/[?&]debug\b/.test(location.search)) window.__ff = { liveNow: () => live, categoryPool, drawCategory, flags, openFlags, flagAnswer, flagMiss, QUIZ, backdrop, icon, iconCanvas, ROUTE, scene, ART, drawShowcase, ROCKETS, store, lookup, promptNudge, PROMPTS, BY_ID, DRAWABLE, PACK_LIST, DAY_CARDS, flightFor, BAY, bayOn, drawPrompts, freePool, LEG, AT, placeOf, drawRocket, key, TIERS, TIER_MAP, partyNow: () => party, state, plan: { PLAN_URL, toB64url, fromB64url, planPayload, readPlan, checkPlan, planLink, planOf, planMessage, planToday, myBurns, ghostThrust, ghost }, growth: { resultText, nextFlightText, pastDays, longestRun, streak, dayNumber, todayKey, SITE_URL, PLAY_URL, SHARE_URL, APP_URL, onWeb, freePool, flownBefore, bare, UNLISTED } };
     scene.init($('sky'));
     renderSoundBtn();
     const left = readLive(), needsCats = !!(left && left.run && Array.isArray(left.run.ids) && left.run.ids.some(id => !BY_ID.has(id)));
