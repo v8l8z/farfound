@@ -563,6 +563,150 @@
   function clearLive() { try { localStorage.removeItem(LIVE_KEY); } catch (e) { /* storage blocked */ } }
   const seen = new Set(store.seen);
 
+  // ---------- 1.6: languages, measurement, the host's extras and passport stamps ----------
+  // The words of the home screen, the World rounds, the daily flag, the passport and the leaderboards come in five
+  // languages. Flights and Categories stay in English: their prompts and logbooks are English.
+  const LANGS = { en: 'English', es: 'Español', pt: 'Português', fr: 'Français', ar: 'العربية' };
+  const I18N = window.FARFOUND_I18N || {};
+  const deviceLang = () => {
+    const nav = typeof navigator === 'object' && navigator ? navigator : {};
+    for (const l of [...(nav.languages || []), nav.language || '']) { const k = String(l).slice(0, 2).toLowerCase(); if (LANGS[k]) return k; }
+    return 'en';
+  };
+  let LANG = LANGS[store.lang] ? store.lang : deviceLang();
+  // L('You named {n} flags.', {n: 4}): the English text is the key, so a missing translation reads in English
+  function L(s, v) {
+    const d = I18N[LANG];
+    const out = (d && typeof d[s] === 'string' && d[s]) || s;
+    return v ? out.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : out;
+  }
+  function applyLang() {
+    document.documentElement.lang = LANG;
+    document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
+  }
+
+  // what the save needs since 1.6; older saves gain them here
+  const VERSION = '1.6';
+  const localDay = (d = new Date()) => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 11, 1)) / 86400000);
+  {
+    const obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+    store.stamps = obj(store.stamps);
+    store.df = obj(store.df);
+    store.dfDays = Array.isArray(store.dfDays) ? store.dfDays.filter(Number.isInteger).slice(-400) : [];
+    store.dfBest = whole(store.dfBest);
+    store.remind = store.remind === true;
+    store.games = whole(store.games);
+    store.reviewN = whole(store.reviewN);
+    store.reviewAt = Number(store.reviewAt) > 0 ? Number(store.reviewAt) : 0;
+    store.week = obj(store.week);
+    // a player from before 1.6 is not a new player
+    if (!Number.isInteger(store.firstDay)) { store.firstDay = store.flights > 0 || store.flagsBest > 0 ? localDay() - 30 : localDay(); store.isNew = !(store.flights > 0 || store.flagsBest > 0); }
+    if (typeof store.lbId !== 'string' || !/^[0-9a-f]{24}$/.test(store.lbId)) {
+      let id = '';
+      try { id = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { for (let i = 0; i < 24; i++) id += Math.floor(Math.random() * 16).toString(16); }
+      store.lbId = id;
+    }
+    save();
+  }
+
+  // A leaderboard name is made, never typed, so no one can write anything on a public board
+  const TAG_A = ['Swift', 'Bright', 'Lucky', 'Silent', 'Brave', 'Cosmic', 'Solar', 'Lunar', 'Rapid', 'Golden', 'Distant', 'Polar', 'Astral', 'Stellar', 'Vivid', 'Amber', 'Crimson', 'Silver', 'Daring', 'Gentle', 'Mighty', 'Nimble', 'Radiant', 'Steady'];
+  const TAG_B = ['Comet', 'Rocket', 'Orbit', 'Meteor', 'Pilot', 'Voyager', 'Nebula', 'Falcon', 'Pulsar', 'Quasar', 'Ranger', 'Rover', 'Photon', 'Zenith', 'Aurora', 'Beacon', 'Lander', 'Probe', 'Saturn', 'Vega', 'Titan', 'Halley', 'Apollo', 'Sirius'];
+  const TAG_OK = /^[A-Z][a-z]{2,8} [A-Z][a-z]{2,8} [1-9][0-9]$/;
+  const newTag = () => `${TAG_A[Math.floor(Math.random() * TAG_A.length)]} ${TAG_B[Math.floor(Math.random() * TAG_B.length)]} ${10 + Math.floor(Math.random() * 90)}`;
+  if (!TAG_OK.test(store.tag || '')) { store.tag = newTag(); save(); }
+
+  // Anonymous counts only: which thing happened, on which kind of device, in which app version and language, and how
+  // many days after the first launch. No identifier goes with it, so a count can never be tied to a player.
+  const EV_URL = /[?&]live=local\b/.test(location.search) ? 'http://localhost:8787' : 'https://live.farfoundtrivia.com';
+  const platform = () => (typeof window.farfoundPlatform === 'string' ? window.farfoundPlatform : window.farfoundCanExit === true ? 'android' : appBridge() ? 'ios' : window.claude ? 'claude' : 'web');
+  const trackOff = () => !!window.claude || /[?&](debug|notrack)\b/.test(location.search) || (!appBridge() && /^(localhost|127\.0\.0\.1|)$/.test(location.hostname));
+  const ageBucket = () => { const d = localDay() - store.firstDay; return d <= 0 ? 'd0' : d === 1 ? 'd1' : d === 2 ? 'd2' : d <= 6 ? 'd3-6' : d <= 13 ? 'd7-13' : 'd14+'; };
+  function track(e, k = '') {
+    if (trackOff()) return;
+    try {
+      const body = JSON.stringify({ e, k: String(k).slice(0, 24), p: platform(), v: VERSION, l: LANG, d: ageBucket() });
+      if (navigator.sendBeacon && navigator.sendBeacon(`${EV_URL}/ev`, body)) return;
+      fetch(`${EV_URL}/ev`, { method: 'POST', body, keepalive: true }).catch(() => {});
+    } catch (e2) { /* counting never gets in the way of playing */ }
+  }
+  function trackOpen() {
+    const today = localDay();
+    if (store.isNew) { store.isNew = false; store.lastOpen = today; save(); track('first_open'); track('open', 'd0'); return; }
+    if (store.lastOpen === today) return;
+    store.lastOpen = today;
+    save();
+    track('open', ageBucket());
+  }
+  // one finished game of any kind: counted, and it may be the moment to ask for a rating
+  function gameDone(kind, best = false) {
+    store.games += 1;
+    save();
+    track('game_end', kind);
+    if (store.games === 1) track('first_game_end', kind);
+    if (best) setTimeout(maybeReview, 1800);
+  }
+  // The app's own rating sheet (window.farfoundReview), asked for only after a personal best, never in the first
+  // five games, at most three times, and at least 45 days apart. The system decides whether it really shows.
+  function maybeReview() {
+    if (typeof window.farfoundReview !== 'function' || store.games < 5 || store.reviewN >= 3 || Date.now() - store.reviewAt < 45 * 86400000) return;
+    store.reviewN += 1;
+    store.reviewAt = Date.now();
+    save();
+    track('review_ask');
+    try { window.farfoundReview(); } catch (e) { /* the host's sheet */ }
+  }
+  // the phone's own haptics where the app offers them (window.farfoundHaptic), else the browser's vibration
+  function haptic(kind) {
+    if (store.muted || REDUCED) return;
+    try { if (typeof window.farfoundHaptic === 'function') window.farfoundHaptic(kind); else if (navigator.vibrate) navigator.vibrate(kind === 'success' ? [12, 40, 24] : kind === 'error' ? [30, 40, 30] : [8]); } catch (e) { /* unsupported */ }
+  }
+
+  // The passport: every country gets a stamp the first time it is named in any World round, and each round adds its own mark
+  const STAMP_BIT = { flags: 1, daily: 1, shapes: 2, capitals: 4, currencies: 8, languages: 16, borders: 32, landmarks: 64 };
+  const stampCount = () => Object.keys(store.stamps).filter(c => store.stamps[c] > 0).length;
+  // true when this is the country's first stamp of any kind
+  function stamp(cc, kind) {
+    const bit = STAMP_BIT[kind];
+    if (!cc || !bit || !/^[a-z]{2}$/.test(cc)) return false;
+    const had = store.stamps[cc] | 0;
+    if (had & bit) return false;
+    store.stamps[cc] = had | bit;
+    save();
+    return !had;
+  }
+
+  // Country names in the player's language come from the phone itself (Intl.DisplayNames); a few read better by hand
+  const CN_FIX = {
+    ps: { es: 'Palestina', pt: 'Palestina', fr: 'Palestine', ar: 'فلسطين' },
+    cd: { es: 'República Democrática del Congo', pt: 'República Democrática do Congo', fr: 'République démocratique du Congo', ar: 'جمهورية الكونغو الديمقراطية' },
+    cg: { es: 'República del Congo', pt: 'República do Congo', fr: 'République du Congo', ar: 'جمهورية الكونغو' },
+    mm: { es: 'Myanmar', pt: 'Mianmar', fr: 'Myanmar', ar: 'ميانمار' },
+  };
+  const OTHER_LANGS = ['es', 'pt', 'fr', 'ar'];
+  const intlNames = {};
+  function intlName(code, lang) {
+    try {
+      const dn = intlNames[lang] || (intlNames[lang] = new Intl.DisplayNames([lang], { type: 'region' }));
+      const n = dn.of(code.toUpperCase());
+      return n && n.toUpperCase() !== code.toUpperCase() ? n : '';
+    } catch (e) { return ''; }
+  }
+  const noBrackets = s => s.replace(/\s*\(.*?\)/g, '').trim();
+  // en: the English names, the shown one first. The shown name follows the language; every language's name is accepted.
+  function countryNames(code, en) {
+    const keys = new Set(en.map(key));
+    let show = en[0];
+    for (const l of OTHER_LANGS) {
+      const fix = (CN_FIX[code] && CN_FIX[code][l]) || '', own = intlName(code, l);
+      for (const n of [fix, own, noBrackets(own)]) if (n) keys.add(key(n));
+      if (l === LANG) show = fix || noBrackets(own) || show;
+    }
+    keys.delete('');
+    return { show, keys: [...keys] };
+  }
+  const REGIONS = ['Africa', 'Asia', 'Europe', 'North America', 'South America', 'Oceania'];
+
   // the referee's verdicts, kept per viewer: an answer it has ruled on comes back at once, with the same tier.
   // {promptId: {key: [valid 0|1, name (the reason when refused), tier, the logbook answer it counts as or null, last used]}}
   const JUDGED_KEY = 'farfound.judged.v1';
@@ -700,7 +844,10 @@
   const Buzz = {
     go(p) {
       if (store.muted || REDUCED) return;
-      try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* unsupported or blocked */ }
+      try {
+        if (typeof window.farfoundHaptic === 'function') window.farfoundHaptic(p.length >= 3 ? 'error' : p[0] >= 40 ? 'heavy' : p[0] >= 20 ? 'medium' : 'light');
+        else if (navigator.vibrate) navigator.vibrate(p);
+      } catch (e) { /* unsupported or blocked */ }
     },
   };
 
@@ -3347,7 +3494,8 @@
           </li>
           <li>Answers count in any common spelling. If an answer doesn't fit, you can give another before the bar runs out. The lightbulb shows one common answer, which flies the shortest way. Running out of time is a misfire and adds no thrust.</li>
           ${DAILY_ON ? `<li>Today's flight has the same prompts for everyone, and only your first start each day counts. You can take free flights as often as you like. Past flights, further down the home screen, holds the last ${PAST_DAYS} days' flights: one you haven't flown earns points like a free flight, and one you have is practice.</li>` : '<li>Take a flight as often as you like. Every flight draws fresh prompts, starting with ones you haven\'t seen.</li>'}
-          <li>World rounds are <b>Flags</b>, <b>Country shapes</b> and <b>Capitals</b>. You type the country or the capital, every right answer flies you one stop on, and you have three hearts: a wrong answer or a run-out clock costs one, and the run ends when the last one goes.</li>
+          <li>World rounds are <b>Flags</b>, <b>Country shapes</b>, <b>Capitals</b>, <b>Currencies</b>, <b>Languages</b>, <b>Neighbours</b> and <b>Landmarks</b>. You type the answer, every right one flies you one stop on, and you have three hearts: a wrong answer or a run-out clock costs one, and the run ends when the last one goes. Each country you name gets a stamp in your <b>Passport</b>, and your best run of the week goes on the <b>Leaderboards</b> under a name the game makes up.</li>
+          <li>The <b>Flag of the day</b> is one flag, the same for everyone, with three tries and no clock. Play it on days in a row to build a streak.</li>
           <li>${POINTS_RULE} Rockets in the hangar unlock as your total grows, and unlocking one never uses up points.</li>
         </ol>
         <h2 class="section-title rules-head">Play together</h2>
@@ -3364,6 +3512,7 @@
           ${typeof window.farfoundRateApp === 'function' ? '<button type="button" class="btn-line" id="help-rate">Rate Farfound</button>' : ''}
         </div>
         <p class="help-msg" id="help-msg" role="status"></p>
+        ${langPicker('help-lang')}
         ${typeof window.farfoundPrivacyChoices === 'function' ? '<button type="button" class="btn-line" id="help-privacy">Privacy choices</button>' : ''}
         ${/^https:\/\//.test(window.farfoundPrivacyPolicyURL || '') ? `<a class="help-policy" href="${esc(window.farfoundPrivacyPolicyURL)}" target="_blank" rel="noopener">Privacy policy</a>` : ''}
         ${go ? `<div class="help-foot"><button type="button" class="btn btn-wide" id="help-go">${go}</button></div>` : ''}
@@ -3371,6 +3520,7 @@
     helpEl.hidden = false;
     app.inert = true;
     helpEl.scrollTop = 0;
+    $('help-lang').addEventListener('change', e => { setLang(e.target.value); if (!helpEl.hidden) openHelp(help.gate, help.day); });
     $('help-title').focus();
   }
   function closeHelp(go) {
@@ -3420,7 +3570,7 @@
   const tourSteps = () => [
     { t: 'Welcome aboard', h: `<p class="tour-text">Every flight asks ${BURNS} prompts. Type one answer to each before the ${BURN_MS / 1000}-second bar runs out.</p><p class="tour-eg">Name a city further north than London</p>` },
     { t: 'Rare answers fly further', h: `<p class="tour-text">Any answer that fits adds thrust. The obvious one barely lifts off, and an answer few people think of carries your rocket much further.</p><ul class="rules-tiers">${TIERS.map(t => `<li style="--cls:${t.color}"><b>${t.name}</b><span>+${t.thrust} thrust</span></li>`).join('')}</ul>` },
-    { t: 'More ways to fly', h: `<p class="tour-text">Take a flight as often as you like: every one draws fresh prompts.</p><p class="tour-text">For more, fly a <b>Category</b>, or try <b>Flags</b>, <b>Country shapes</b> or <b>Capitals</b> with three hearts a run.</p>` },
+    { t: 'More ways to fly', h: `<p class="tour-text">Take a flight as often as you like: every one draws fresh prompts.</p><p class="tour-text">For more, fly a <b>Category</b>, or try a <b>World round</b> such as Flags, Capitals or Landmarks with three hearts a run. The <b>Flag of the day</b> is new every day.</p>` },
     { t: 'Stuck, or with friends?', h: `<p class="tour-text">The <b>lightbulb</b> shows one common answer when nothing comes to mind.</p><p class="tour-text">Play a friend in an <b>Online match</b>, or pass the phone round for <b>Space Race</b> and <b>Orbit</b>. The rules are always under the question mark at the top.</p>` },
   ];
   function openTour() {
@@ -3452,6 +3602,7 @@
   function closeTour(done) {
     if (!tour.open) return;
     tour.open = false;
+    tour.first = false;
     tourEl.hidden = true;
     tourEl.innerHTML = '';
     app.inert = false;
@@ -3522,8 +3673,8 @@
     return `<button type="button" class="mode hangar-btn" id="btn-hangar">
         <img src="${rocketThumb(rocketNow(), false)}" alt="">
         <span class="hangar-txt">
-          <span class="mode-name">Hangar${fresh ? '<span class="new-lamp">New rocket</span>' : ''}</span>
-          <span class="mode-desc">${num(store.points)} point${store.points === 1 ? '' : 's'}. ${next ? `${esc(rocketName(next))} unlocks at ${num(next.unlock)}.` : 'Every rocket is yours.'}</span>
+          <span class="mode-name">${esc(L('Hangar'))}${fresh ? `<span class="new-lamp">${esc(L('New rocket'))}</span>` : ''}</span>
+          <span class="mode-desc">${esc(L('Points: {n}.', { n: num(store.points) }))} ${next ? esc(L('{name} unlocks at {n}.', { name: rocketName(next), n: num(next.unlock) })) : esc(L('Every rocket is yours.'))}</span>
         </span>
       </button>`;
   }
@@ -3658,10 +3809,15 @@
     live: '<rect x="3" y="4" width="7" height="13" rx="1.500"/><rect x="14" y="7" width="7" height="13" rx="1.500"/><path d="M10 9.500h4M10 12.500h4"/>',
     race: '<path d="M4 21v-6h5.300v6M9.300 21V9h5.400v12M14.700 21v-9H20v9M3 21h18"/>',
     orbit: '<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.500" transform="rotate(-25 12 12)"/>',
+    currencies: '<circle cx="12" cy="12" r="9"/><path d="M15 9.200c-.5-1.200-1.600-1.900-3-1.900-1.700 0-3 1-3 2.400 0 3.200 6 1.500 6 4.600 0 1.400-1.300 2.400-3 2.400-1.500 0-2.600-.7-3.100-1.900M12 5.500v1.800M12 16.700v1.800"/>',
+    languages: '<path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3.500V15H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M6.500 9h6M6.500 12h4"/><path d="M19 9.500h1a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2v2.500L17 19h-3"/>',
+    borders: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M12 5v2.500M12 10v2.500M12 15v2.500" stroke-dasharray="0"/>',
+    landmarks: '<path d="M12 3l1.500 6h-3L12 3zM10.500 9L8 21M13.500 9L16 21M9.200 15h5.600M5 21h14"/>',
+    passport: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10.500" r="3.200"/><path d="M9 17h6"/>',
+    board: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5c0 2.500 1.200 4 3 4.300M16 6h3c0 2.500-1.200 4-3 4.300M12 13v4M8.500 20h7M10 17h4"/>',
+    daily: '<rect x="3.500" y="5" width="17" height="15" rx="2"/><path d="M3.500 9.500h17M8 3v4M16 3v4M9 14l2 2 4-4"/>',
   };
   const tileIcon = k => `<svg class="tile-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_ICONS[k] || TILE_ICONS.geo}</svg>`;
-  const QUIZ_BLURB = { flags: 'Name the country', shapes: 'Name the country', capitals: 'Name the capital' };
-  const QUIZ_SIZE = { flags: '194 flags', shapes: '163 outlines', capitals: '194 capitals' };
 
   // Play online folds its three games away until it is pressed
   const together = { open: false };
@@ -3678,42 +3834,48 @@
       ? `Flight ${dayNumber(today)} ${store.daily.open ? 'has started' : `reached ${esc(ROUTE[clamp(store.daily.stop | 0, 0, LAST)].name)}`}. Replays are practice.`
       : `Flight ${dayNumber(today)}, ${prettyDay(today)}. The same ${BURNS} prompts for everyone.`;
     const quizTile = kind => {
-      const s = quizSaved(kind), best = store[kind + 'Best'];
-      const meta = s ? (s.named ? `Continue, ${s.named} named` : 'Continue your run') : best ? `Best ${best}` : QUIZ_SIZE[kind];
-      return `<button type="button" class="tile" data-quiz="${kind}" aria-label="${esc(QUIZ[kind].name)}. ${esc(QUIZ_BLURB[kind])}, with three hearts a run. ${esc(meta)}">${tileIcon(kind)}<span class="tile-name">${esc(QUIZ[kind].name)}</span><span class="tile-meta">${esc(meta)}</span></button>`;
+      const s = quizSaved(kind), best = store[kind + 'Best'], q = QUIZ[kind];
+      const meta = s ? (s.named ? L('Continue, {n} named', { n: s.named }) : L('Continue your run')) : best ? L('Best {n}', { n: best }) : q.size();
+      return `<button type="button" class="tile" data-quiz="${kind}" aria-label="${esc(q.name)}. ${esc(q.blurb)}. ${esc(meta)}">${tileIcon(kind)}<span class="tile-name">${esc(q.name)}</span><span class="tile-meta">${esc(meta)}</span></button>`;
     };
+    const en = LANG === 'en', dfDone = dfDoneToday(), dfRun = dfStreak();
+    const dfSub = dfDone ? `${L('Done for today.')} ${nextFlagText()}.` : dfRun ? L('Your streak is {n}. Today\'s flag is waiting.', { n: dfRun }) : L('One flag a day, three tries. Start a streak.');
     const kinds = Object.keys(QUIZ), open = kinds.filter(k => quizSaved(k));
     const gold = goldNow();
     app.classList.toggle('is-gold', gold);
     consoleEl.innerHTML = `
       <div class="home-head">
         <h1 class="title">Farfound</h1>
-        <p class="lede">${gold && QUIZ[store.goldKind] ? `Golden day. You named every one in ${esc(QUIZ[store.goldKind].name)}.` : 'Rare answers fly your rocket further.'}</p>
+        <p class="lede">${esc(gold && QUIZ[store.goldKind] ? L('Golden day. You named every one in {round}.', { round: QUIZ[store.goldKind].name }) : L('Rare answers fly your rocket further.'))}</p>
       </div>
       <div class="home-stats">
-        ${DAILY_ON ? `<div><b>${num(run)}</b><span>Day streak</span></div>` : `<div><b>${num(store.flights)}</b><span>Flights flown</span></div>`}
-        <div><b>${num(store.points)}</b><span>Points</span></div>
-        <div><b class="is-word">${store.best ? esc(ROUTE[store.best].name) : 'Launch pad'}</b><span>Furthest stop</span></div>
+        ${DAILY_ON ? `<div><b>${num(run)}</b><span>Day streak</span></div>` : `<div><b>${num(dfRun)}</b><span>${esc(L('Day streak'))}</span></div>`}
+        <div><b>${num(store.points)}</b><span>${esc(L('Points'))}</span></div>
+        <div><b class="is-word">${store.best ? esc(ROUTE[store.best].name) : esc(L('Launch pad'))}</b><span>${esc(L('Furthest stop'))}</span></div>
       </div>
       <div class="home-main">
         ${DAILY_ON ? `<button type="button" class="${done ? 'btn-line' : 'btn'} btn-wide home-cta" id="btn-daily"><span class="cta-name">Today's flight</span><span class="cta-sub">${dailySub}</span></button>` : ''}
-        <button type="button" class="${done || !DAILY_ON ? 'btn' : 'btn-line'} btn-wide home-cta" id="btn-launch"><span class="cta-name">${DAILY_ON ? 'Free flight' : 'Launch'}</span><span class="cta-sub">${DAILY_ON ? 'Fresh prompts, as often as you like.' : `${BURNS} prompts. Rare answers fly furthest.`}</span></button>
+        <button type="button" class="${done || !DAILY_ON ? 'btn' : 'btn-line'} btn-wide home-cta" id="btn-launch"><span class="cta-name">${DAILY_ON ? 'Free flight' : esc(L('Launch'))}</span><span class="cta-sub">${DAILY_ON ? 'Fresh prompts, as often as you like.' : esc(`${L('{n} prompts. Rare answers fly furthest.', { n: BURNS })}${en ? '' : ` ${L('In English.')}`}`)}</span></button>
+        <button type="button" class="btn-line btn-wide home-cta home-daily${dfDone ? ' is-done' : ''}" id="btn-flagday"><span class="cta-name">${esc(L('Flag of the day'))}</span><span class="cta-sub">${esc(dfSub)}</span></button>
         ${DAILY_ON && done ? `<p class="next-flight is-home" id="next-home">${nextFlightText()}</p>` : ''}
         ${DAILY_ON && card ? `<p class="home-note"><b>Space anniversary.</b> ${esc(occasionLine(card.occasion))}</p>` : ''}
       </div>
       <section class="home-sec" aria-labelledby="quiz-title">
-        <h2 class="section-title" id="quiz-title">World rounds <span>Three hearts a run</span></h2>
-        <div class="tiles is-3">${kinds.map(quizTile).join('')}</div>
-        ${open.length ? `<p class="foot home-new">Start a new run: ${open.map(k => `<button type="button" class="link-btn" data-quiz-new="${k}">${esc(QUIZ[k].name)}</button>`).join(' ')}</p>` : ''}
+        <h2 class="section-title" id="quiz-title">${esc(L('World rounds'))} <span>${esc(L('Three hearts a run'))}</span></h2>
+        <div class="tiles is-3">${kinds.map(quizTile).join('')}
+          <button type="button" class="tile is-alt" id="btn-passport" aria-label="${esc(L('Passport'))}. ${esc(L('{n} of {max} countries stamped', { n: stampCount(), max: 194 }))}">${tileIcon('passport')}<span class="tile-name">${esc(L('Passport'))}</span><span class="tile-meta">${stampCount()} / 194</span></button>
+          <button type="button" class="tile is-alt" id="btn-board" aria-label="${esc(L('Leaderboards'))}. ${esc(L('This week'))}">${tileIcon('board')}<span class="tile-name">${esc(L('Leaderboards'))}</span><span class="tile-meta">${esc(L('This week'))}</span></button>
+        </div>
+        ${open.length ? `<p class="foot home-new">${esc(L('Start a new run:'))} ${open.map(k => `<button type="button" class="link-btn" data-quiz-new="${k}">${esc(QUIZ[k].name)}</button>`).join(' ')}</p>` : ''}
       </section>
       <section class="home-sec cats" aria-labelledby="cats-title">
-        <h2 class="section-title" id="cats-title">Categories</h2>
+        <h2 class="section-title" id="cats-title">${esc(L('Categories'))}${en ? '' : ` <span>${esc(L('In English.'))}</span>`}</h2>
         <div class="tiles is-2">
           ${CATEGORIES.filter(c => !c.hidden && categoryReady(c.key)).map(c => `<button type="button" class="tile" data-cat="${esc(c.key)}" aria-label="${esc(c.name)}. ${esc(c.blurb || '')}">${tileIcon(c.key)}<span class="tile-name">${esc(c.name)}</span></button>`).join('')}
         </div>
       </section>
       <section class="home-sec together">
-        <h2 class="bay-title"><button type="button" class="btn-line btn-wide home-fold" id="together-head" aria-expanded="${together.open}" aria-controls="together-body"><span class="cta-name">Play online</span>${CHEVRON_SVG}</button></h2>
+        <h2 class="bay-title"><button type="button" class="btn-line btn-wide home-fold" id="together-head" aria-expanded="${together.open}" aria-controls="together-body"><span class="cta-name">${esc(L('Play with friends'))}</span>${CHEVRON_SVG}</button></h2>
         <div id="together-body"${together.open ? '' : ' hidden'}>
           <div class="tiles is-3">
             <button type="button" class="tile" id="btn-live" aria-label="Online match. Play a friend on another phone: the same ${BURNS} questions at the same time.">${tileIcon('live')}<span class="tile-name">Online match</span><span class="tile-meta">Two phones</span></button>
@@ -3726,12 +3888,18 @@
       ${hangarButton()}
       ${DAILY_ON ? `<div class="bay">${pastHtml()}</div>` : ''}
       <div class="card">
-        <h2 class="section-title">The route</h2>
+        <h2 class="section-title">${esc(L('The route'))}</h2>
         <ol class="reach">${ROUTE.map((r, i) => `<li class="${i <= store.best ? 'is-reached' : ''}${i === store.best && i > 0 ? ' is-best' : ''}" title="${i}. ${esc(r.name)}">${iconImg(i, esc(r.name))}</li>`).join('')}</ol>
-        <p class="legend-note">${store.best ? `Your record is <b>${esc(ROUTE[store.best].name)}</b>, ${esc(milesText(ROUTE[store.best].miles))} from Earth.` : `The route has ${LAST} stops between the launch pad and Andromeda.`}</p>
+        <p class="legend-note" dir="ltr">${store.best ? `Your record is <b>${esc(ROUTE[store.best].name)}</b>, ${esc(milesText(ROUTE[store.best].miles))} from Earth.` : `The route has ${LAST} stops between the launch pad and Andromeda.`}</p>
       </div>
-      ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the app</a></p>` : ''}`;
+      ${langPicker('home-lang')}
+      ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">${esc(L('Get the app'))}</a></p>` : ''}`;
     nextClock.day = today;
+    nextClock.local = localDay();
+    $('btn-flagday').addEventListener('click', () => openDaily());
+    $('btn-passport').addEventListener('click', () => openPassport());
+    $('btn-board').addEventListener('click', () => openBoard());
+    $('home-lang').addEventListener('change', e => setLang(e.target.value));
     fillIcons(consoleEl);
     $('btn-launch').addEventListener('click', () => launch('free'));
     if ($('btn-daily')) $('btn-daily').addEventListener('click', () => launch('daily'));
@@ -3804,7 +3972,7 @@
   // plan: a flight plan to race (mode 'duel'), the same prompts in the same order.
   // day: an earlier day's flight to fly again (mode 'past'), its exact prompts flown as a free flight
   // cat: the category a category flight (mode 'cat') draws from
-  function startFlight(mode, plan = null, day = null, cat = null) {
+  function startFlight(mode, plan = null, day = null, cat = null, first = false) {
     const today = todayKey();
     cancelCheck();
     app.inert = false;
@@ -3820,6 +3988,12 @@
     } else if (mode === 'cat') { run.cat = cat; run.prompts = drawCategory(cat); }
     else if (mode === 'live') run.prompts = live.s.ids.map(id => BY_ID.get(id));
     else run.prompts = mode === 'daily' ? flightFor(today) : pickPrompts(Math.random, true);
+    // a new player's first flight opens on a prompt anyone can answer
+    if (first) {
+      const easy = PROMPTS.find(p => p.text === FIRST_PROMPT);
+      if (easy) { run.prompts = [easy, ...run.prompts.filter(p => p !== easy)].slice(0, BURNS); run.first = true; }
+    }
+    track('game_start', mode === 'free' ? 'flight' : mode);
     // whatever the flight, its prompts are now the most recently seen, so no other mode deals them again soon
     markSeen(run.prompts);
     if (run.prompts.topped) run.topped = true;
@@ -3866,6 +4040,7 @@
         <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(p.text)}</h2>
         ${p.occasion ? `<p class="note" id="prompt-occasion">${esc(p.occasion)}</p>` : ''}
         ${topped ? '<p class="note" id="prompt-topped">Topped up with other cards.</p>' : ''}
+        ${run.first && !run.results.length ? '<p class="note is-power" id="prompt-coach">Type any fruit and press Ignite. A rarer fruit flies further.</p>' : run.first && run.results.length === 1 ? '<p class="note is-power" id="prompt-coach">Seven more prompts. Stuck? The lightbulb shows a common answer.</p>' : ''}
       </div>
       ${run.plan ? ghostRowHtml(run) : ''}
       ${run.mode === 'live' ? liveRowHtml() : ''}
@@ -4264,6 +4439,7 @@
     store.adGames = (store.adGames | 0) + 1;
     save();
     if (store.adGames % AD_EVERY) return Promise.resolve();
+    track('ad_break', name);
     return new Promise(resolve => {
       const timer = setTimeout(resolve, AD_WAIT_MS);
       const done = () => { clearTimeout(timer); resolve(); };
@@ -4325,6 +4501,8 @@
     }
     clearLive();
     save();
+    gameDone(run.mode === 'free' ? 'flight' : run.mode, !!run.isBest && store.flights >= 3);
+    if (!run.practice && run.mode !== 'live') postScore('flight', run.thrust);
   }
 
   function burnsText(run) { return run.results.map(r => (r.tier < 0 ? '0' : `+${r.gain != null ? r.gain : r.to - r.from}`)).join(' '); }
@@ -4378,6 +4556,15 @@
           ${clockLine}
           ${onWeb() ? `<a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">Get the app</a>` : ''}
         </div>`;
+    const rare = run.results.filter(r => r.tier >= 2).sort((a, b) => (b.offCharts - a.offCharts) || (b.tier - a.tier) || (b.gain - a.gain))[0] || null;
+    const rarePrompt = rare && BY_ID.get(rare.pid);
+    const rareTier = rare ? (rare.offCharts ? OFF_TIER : TIERS[rare.tier]) : null;
+    const rareCard = rare && rarePrompt ? `<div class="card find-card rare-card" style="--cls:${rareTier.color}">
+          <p class="eyebrow"><span>Your rarest answer</span><span>+${rare.gain} thrust</span></p>
+          <h2 class="rare-name">${esc(rare.name)}</h2>
+          <p class="note">${esc(rarePrompt.text)}. Rated <b style="color:${rareTier.color}">${esc(rareTier.name)}</b>.</p>
+          <button type="button" class="btn-line btn-small" id="btn-rare-share">Share this answer</button>
+        </div>` : '';
     logEl.innerHTML = `
       <div class="sheet-inner">
         <div class="log-head">
@@ -4390,6 +4577,7 @@
         </div>
         <p class="log-miles">${esc(milesText(miles))} from Earth.</p>
         ${ptsLine}
+        ${rareCard}
         ${run.plan ? '' : shareBox}
         ${planCardHtml(run)}
         ${run.plan ? shareBox : ''}
@@ -4408,7 +4596,12 @@
     logEl.scrollTop = 0;
     $('btn-again').addEventListener('click', () => { Sound.unlock(); if (run.mode === 'cat' && categoryReady(run.cat)) startFlight('cat', null, null, run.cat); else startFlight(run.mode === 'daily' ? 'daily' : 'free'); });
     $('btn-map').addEventListener('click', () => showHome(true));
-    $('btn-share').addEventListener('click', () => shareResult(run));
+    $('btn-share').addEventListener('click', () => { track('share', 'flight'); shareResult(run); });
+    if ($('btn-rare-share')) $('btn-rare-share').addEventListener('click', () => {
+      const text = `${rarePrompt.text}? I said "${rare.name}" on Farfound Trivia and it was rated ${rareTier.name}. What would you say? ${PLAY_URL}`;
+      track('share', 'rare');
+      shareText(text, how => { const m = $('share-msg'); if (m) m.textContent = how === 'copied' ? 'Copied. Paste it in a message.' : how === 'manual' ? text : ''; });
+    });
     for (const b of logEl.querySelectorAll('.wo-head')) b.addEventListener('click', () => openOutThere(run, b));
     wirePlanSend(run);
     for (const b of logEl.querySelectorAll('.rk-fly')) {
@@ -5159,15 +5352,23 @@
     showPlan(P);
     return !!P;
   }
-  window.farfoundOpenPlan = openPlanLink;
+  // a link the app was opened with: a friend's challenge, the flag of the day (which is also where a reminder lands), or a flight plan
+  window.farfoundOpenPlan = link => {
+    const vs = readChallenge(link);
+    if (vs) { if (started) openChallenge(vs); else planQueue.push(link); return; }
+    if (/#flag$/.test(String(link))) { if (started) { if (state.screen !== 'home') showHome(); openDaily(); } else planQueue.push(link); return; }
+    openPlanLink(link);
+  };
   // web play: a flight plan link to the game's own page carries the plan after its #. It opens as one from the app
   // would, and the address drops it, so a reload or a shared address doesn't bring the card back.
   // A shared result's #today opens How to play with Start today's flight, when it is still to be flown from home
   function openHash() {
     const h = typeof location.hash === 'string' ? location.hash.slice(1) : '';
-    const today = h === 'today', match = /^live=[A-Za-z0-9]{5}$/i.test(h);
-    if (!today && !match && !planPayload(h)) return;
+    const today = h === 'today', match = /^live=[A-Za-z0-9]{5}$/i.test(h), vs = readChallenge(h), flagDay = h === 'flag';
+    if (!today && !match && !vs && !flagDay && !planPayload(h)) return;
     try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    if (vs) { openChallenge(vs); return; }
+    if (flagDay) { if (state.screen === 'home' && !tour.open) openDaily(); return; }
     if (match) openPlanLink('#' + h);
     else if (!today) openPlanLink(h);
     else openToday();
@@ -5963,6 +6164,9 @@
     if (t < nextClock.at) return;
     nextClock.at = t + 1000;
     const day = todayKey(), text = nextFlightText();
+    if (nextClock.local != null && nextClock.local !== localDay() && state.screen === 'home' && hangarEl.hidden && helpEl.hidden && !planView.open) { renderHome(); return; }
+    const dfNext = $('df-next');
+    if (dfNext) { const t2 = dfDoneToday() ? nextFlagText() : L('A new flag is ready.'); if (dfNext.textContent !== t2) dfNext.textContent = t2; }
     if (nextClock.day && day !== nextClock.day && state.screen === 'home' && hangarEl.hidden && helpEl.hidden && !planView.open) { renderHome(); return; }
     const home = $('next-home'), log = $('next-log');
     if (home && home.textContent !== text) home.textContent = text;
@@ -5971,52 +6175,144 @@
     if (log && log.textContent !== logText) log.textContent = logText;
   }
 
-  // ---------- Flags, Country shapes and Capitals: one round, three decks ----------
-  // Each deck loads only when its round first opens. Every right answer flies the rocket one stop on. A run has three
-  // hearts: a wrong answer, or the clock running out, costs one, and the run ends when the last one goes. A word that
-  // names nothing in the deck costs only time.
+  // ---------- World rounds: one engine, seven decks ----------
+  // Flags, Country shapes, Capitals, Currencies, Languages, Neighbours and Landmarks. Each deck loads only when its
+  // round first opens. Every right answer flies the rocket one stop on. A run has three hearts: a wrong answer, or the
+  // clock running out, costs one, and the run ends when the last one goes. A word that names nothing costs only time.
   const FLAG_MS = 20000, HEARTS = 3;
-  const QUIZ = {
-    flags: { name: 'Flags', file: 'farfound-flags.js', data: 'FARFOUND_FLAGS', one: 'flag', many: 'flags', ask: () => 'Whose flag is this?', box: 'Type the country', label: 'The country', alt: 'A country\'s flag', none: 'That isn\'t a country name. Try again.', was: f => `This was the flag of ${withThe(f.name)}.` },
-    shapes: { name: 'Country shapes', file: 'farfound-shapes.js', data: 'FARFOUND_SHAPES', one: 'country', many: 'countries', ask: () => 'Which country is this?', box: 'Type the country', label: 'The country', alt: 'A country\'s outline', none: 'That isn\'t a country name. Try again.', was: f => `This was ${withThe(f.name)}.` },
-    capitals: { name: 'Capitals', file: 'farfound-capitals.js', data: 'FARFOUND_CAPITALS', one: 'capital', many: 'capitals', ask: f => `What is the capital of ${withThe(f.country)}?`, box: 'Type the capital', label: 'The capital city', alt: '', none: 'That isn\'t a capital city. Try again.', was: f => `The capital of ${withThe(f.country)} is ${f.name}.` },
+  // answer: what the player types. 'country' rounds accept any country's name in any of the game's languages.
+  const QUIZ_DEF = {
+    flags: { file: 'farfound-flags.js', data: 'FARFOUND_FLAGS', answer: 'country', name: 'Flags', card: 'Flag {n}', one: 'You named {n} flag.', many: 'You named {n} flags.', all: 'You named all {n} flags.', ask: 'Whose flag is this?', box: 'Type the country', label: 'The country', alt: 'A country\'s flag', none: 'That isn\'t a country name. Try again.', was: 'This was the flag of {country}.', blurb: 'Name the country', size: '{n} flags' },
+    shapes: { file: 'farfound-shapes.js', data: 'FARFOUND_SHAPES', answer: 'country', name: 'Country shapes', card: 'Country {n}', one: 'You named {n} country.', many: 'You named {n} countries.', all: 'You named all {n} countries.', ask: 'Which country is this?', box: 'Type the country', label: 'The country', alt: 'A country\'s outline', none: 'That isn\'t a country name. Try again.', was: 'This was {country}.', blurb: 'Name the country', size: '{n} outlines' },
+    capitals: { file: 'farfound-capitals.js', data: 'FARFOUND_CAPITALS', rounds: true, answer: 'text', name: 'Capitals', card: 'Capital {n}', one: 'You named {n} capital.', many: 'You named {n} capitals.', all: 'You named all {n} capitals.', ask: 'What is the capital of {country}?', box: 'Type the capital', label: 'The capital city', alt: '', none: 'That isn\'t a capital city. Try again.', was: 'The capital of {country} is {name}.', blurb: 'Name the capital', size: '{n} capitals' },
+    currencies: { rounds: true, answer: 'text', name: 'Currencies', card: 'Currency {n}', one: 'You named {n} currency.', many: 'You named {n} currencies.', all: 'You named all {n} currencies.', ask: 'What is the currency of {country}?', box: 'Type the currency', label: 'The currency', alt: '', none: 'That isn\'t a currency. Try again.', was: 'The currency of {country}: {name}.', blurb: 'Name the currency', size: '{n} countries' },
+    languages: { rounds: true, answer: 'text', name: 'Languages', card: 'Language {n}', one: 'You got {n} right.', many: 'You got {n} right.', all: 'You got all {n} right.', ask: 'Name an official language of {country}.', box: 'Type a language', label: 'A language', alt: '', none: 'That isn\'t a language in this round. Try again.', was: 'An official language of {country}: {name}.', blurb: 'Name a language', size: '{n} countries' },
+    borders: { rounds: true, answer: 'country', name: 'Neighbours', card: 'Border {n}', one: 'You got {n} right.', many: 'You got {n} right.', all: 'You got all {n} right.', ask: 'Name a country that borders {country}.', box: 'Type a country', label: 'A neighbouring country', alt: '', none: 'That isn\'t a country name. Try again.', was: '{country} borders {name}.', blurb: 'Name a neighbour', size: '{n} countries' },
+    landmarks: { rounds: true, answer: 'country', name: 'Landmarks', card: 'Landmark {n}', one: 'You placed {n} landmark.', many: 'You placed {n} landmarks.', all: 'You placed all {n} landmarks.', ask: '{country}. Which country is it in?', box: 'Type the country', label: 'The country', alt: '', none: 'That isn\'t a country name. Try again.', was: '{country} is in {name}.', blurb: 'Name the country', size: '{n} landmarks' },
   };
-  // country names that read with "the" in a sentence
+  const QUIZ_KINDS = Object.keys(QUIZ_DEF);
+  const QUIZ_COUNT = { flags: 194, shapes: 163, capitals: 194, currencies: 194, languages: 194, borders: 150, landmarks: 240 };
+  // QUIZ[kind].name and the rest read in the player's language
+  const QUIZ = {};
+  const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  for (const k of QUIZ_KINDS) {
+    const d = QUIZ_DEF[k], q = { kind: k, answer: d.answer };
+    for (const f of ['name', 'ask', 'box', 'label', 'alt', 'none', 'blurb']) Object.defineProperty(q, f, { get: () => L(d[f]), enumerable: true });
+    q.card = n => L(d.card, { n });
+    q.tally = n => L(n === 1 ? d.one : d.many, { n: num(n) });
+    q.all = n => L(d.all, { n: num(n) });
+    q.size = () => L(d.size, { n: (QUIZ_DECKS[k] && QUIZ_DECKS[k].items.length) || QUIZ_COUNT[k] });
+    q.was = f => capFirst(L(d.was, { country: LANG === 'en' && k !== 'landmarks' ? withThe(f.country || f.name) : f.country || f.name, name: LANG === 'en' && (k === 'landmarks' || k === 'borders') ? f.wasName || withThe(f.name) : f.wasName || f.name }));
+    q.askText = f => L(d.ask, { country: LANG === 'en' && k !== 'landmarks' ? withThe(f.country) : f.country });
+    // the country or landmark asked about stands out in the prompt
+    q.askHtml = f => esc(L(d.ask)).replace('{country}', `${LANG === 'en' && k !== 'landmarks' && THE_NAMES.test(f.country) ? 'the ' : ''}<b class="ask-name${k === 'landmarks' ? ' is-block' : ''}">${esc(f.country)}</b>`);
+    QUIZ[k] = q;
+  }
+  // country names that read with "the" in an English sentence
   const THE_NAMES = /^(United |Netherlands$|Philippines$|Bahamas$|Gambia$|Maldives$|Comoros$|Seychelles$|Czech Republic$|Dominican Republic$|Central African Republic$|Democratic Republic|Republic of|Solomon Islands$|Marshall Islands$|Ivory Coast$|Vatican City$)/;
   const withThe = name => (THE_NAMES.test(name) ? `the ${name}` : name);
-  const QUIZ_DECKS = {};
+  const QUIZ_DECKS = {}; // kind -> { lang, items, domain }
   // naming a whole deck turns the home screen gold for a day
   const GOLD_MS = 24 * 60 * 60 * 1000;
   const goldNow = () => store.goldUntil > Date.now();
   const FLAG_HINTS = 3; // per run: each gives the first letter (and the continent, for a flag or an outline), one per card
-  const flags = { kind: 'flags', deck: [], order: [], i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, hinted: false, phase: 'idle', deadline: 0, lastSecs: 0, prevT: 0 };
+  const flags = { kind: 'flags', deck: [], domain: new Map(), order: [], i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, hinted: false, phase: 'idle', deadline: 0, lastSecs: 0, prevT: 0, seed: 0, vs: null, revived: false };
   const quizNow = () => QUIZ[flags.kind];
   // A run left part way is kept, so its button can carry on from the same card with the time that was left (no fresh
   // clock to look an answer up with), the count, the stop, the hints and the hearts. It goes once the run ends.
   function saveFlagsRun(left = Math.max(0, flags.deadline - performance.now())) {
-    store[flags.kind + 'Run'] = { codes: flags.order.map(f => f.code), i: flags.i, named: flags.named, stop: flags.stop, hints: flags.hints, hearts: flags.hearts, left: Math.round(left) };
+    store[flags.kind + 'Run'] = { codes: flags.order.map(f => f.code), i: flags.i, named: flags.named, stop: flags.stop, hints: flags.hints, hearts: flags.hearts, left: Math.round(left), seed: flags.seed, vs: flags.vs, revived: flags.revived };
     save();
   }
+  const runOk16 = r => (r && typeof r === 'object' && Array.isArray(r.codes) && Number.isInteger(r.i) && r.i < r.codes.length ? r : null);
+  for (const k of QUIZ_KINDS) { store[k + 'Best'] = whole(store[k + 'Best']); store[k + 'Run'] = runOk16(store[k + 'Run']); }
   const heartsOf = s => (Number.isInteger(s.hearts) ? clamp(s.hearts, 1, HEARTS) : HEARTS);
   const quizSaved = kind => { const s = store[kind + 'Run']; return s ? { named: whole(s.named), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s) } : null; };
   addEventListener('pagehide', () => { if (state.screen === 'flags' && flags.phase === 'scan') saveFlagsRun(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state.screen === 'flags' && flags.phase === 'scan') saveFlagsRun(); });
-  // flags and outlines: [code, names, picture, level, region]; capitals: [code, country, names, level, region]
-  function loadDeck(kind) {
-    const q = QUIZ[kind];
-    const build = () => (QUIZ_DECKS[kind] = list(window[q.data]).filter(r => Array.isArray(r) && r.length >= 3).map(r => {
-      const caps = kind === 'capitals', all = String(caps ? r[2] : r[1]).split('=').map(n => n.trim()).filter(Boolean);
-      return { code: String(r[0]), name: all[0], keys: all.map(key).filter(Boolean), svg: caps ? '' : String(r[2]), country: caps ? String(r[1]) : '', level: clamp(Math.round(Number(r[3]) || 4), 1, 5), region: String(r[4] || '') };
-    }).filter(f => f.name && f.keys.length));
-    if (QUIZ_DECKS[kind]) return Promise.resolve(QUIZ_DECKS[kind]);
-    if (window[q.data]) return Promise.resolve(build());
+
+  function loadScript(src, data) {
+    if (window[data]) return Promise.resolve(window[data]);
     return new Promise((res, rej) => {
       const el = document.createElement('script');
-      el.src = q.file;
-      el.onload = () => (window[q.data] ? res(build()) : rej(new Error('no deck')));
+      el.src = src;
+      el.onload = () => (window[data] ? res(window[data]) : rej(new Error('no data')));
       el.onerror = rej;
       document.head.appendChild(el);
     });
+  }
+  // farfound-rounds.js holds the four newer rounds, the capitals in other languages and the list of countries
+  const loadRounds = () => loadScript('farfound-rounds.js', 'FARFOUND_ROUNDS');
+  // every country by code, with its name in the player's language and every name it answers to
+  const WORLD = { lang: '', map: new Map() };
+  function world() {
+    const R = window.FARFOUND_ROUNDS;
+    if (WORLD.lang === LANG && WORLD.map.size) return WORLD.map;
+    WORLD.map = new Map();
+    WORLD.lang = LANG;
+    for (const r of list(R && R.countries)) {
+      const en = String(r[1]).split('=').map(n => n.trim()).filter(Boolean), c = countryNames(String(r[0]), en);
+      WORLD.map.set(String(r[0]), { code: String(r[0]), name: c.show, keys: c.keys, region: String(r[2] || '') });
+    }
+    return WORLD.map;
+  }
+  // names in the player's language first, then every other language's, so each is accepted
+  const locList = o => { const out = []; for (const l of [LANG, 'en', ...OTHER_LANGS]) for (const n of list(o && o[l])) if (n && !out.includes(n)) out.push(String(n)); return out; };
+  const listJoinOr = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')}, ${a[a.length - 1]}`);
+  // A deck's cards: { code (its own id), cc (the country it stamps), name (the answer shown), keys (what counts),
+  // svg, country (who or what is asked about), level 1 to 5, region }. The domain is every answer the round knows,
+  // so a real but wrong answer costs a heart and a word that is nothing costs only time.
+  function buildDeck(kind) {
+    const q = QUIZ_DEF[kind], R = window.FARFOUND_ROUNDS || {}, W = q.rounds ? world() : null, lvl = x => clamp(Math.round(Number(x) || 4), 1, 5);
+    let items = [];
+    const domain = new Map();
+    const know = (keys, name) => { for (const k of keys) if (k && !domain.has(k)) domain.set(k, name); };
+    if (kind === 'flags' || kind === 'shapes') {
+      items = list(window[q.data]).filter(r => Array.isArray(r) && r.length >= 3).map(r => {
+        const en = String(r[1]).split('=').map(n => n.trim()).filter(Boolean), c = countryNames(String(r[0]), en);
+        return { code: String(r[0]), cc: String(r[0]), name: c.show, keys: c.keys, svg: String(r[2]), country: '', level: lvl(r[3]), region: String(r[4] || '') };
+      });
+      for (const f of items) know(f.keys, f.name);
+    } else if (kind === 'capitals') {
+      const loc = R.capitalsLoc || {};
+      items = list(window[q.data]).filter(r => Array.isArray(r) && r.length >= 3).map(r => {
+        const code = String(r[0]), en = String(r[2]).split('=').map(n => n.trim()).filter(Boolean), all = locList({ ...(loc[code] || {}), en });
+        const c = countryNames(code, [String(r[1])]);
+        return { code, cc: code, name: all[0], keys: [...new Set(all.map(key).filter(Boolean))], svg: '', country: c.show, level: lvl(r[3]), region: String(r[4] || '') };
+      });
+      for (const f of items) know(f.keys, f.name);
+    } else if (kind === 'currencies' || kind === 'languages') {
+      items = list(R[kind]).map(r => {
+        const code = String(r[0]), all = locList(r[1]), w = W.get(code);
+        // a language round shows every official language of the country once the card is over
+        const shown = kind === 'languages' ? listJoinOr(list(r[1] && (r[1][LANG] || r[1].en)).slice(0, 4)) : all[0];
+        return w ? { code, cc: code, name: all[0], wasName: shown, keys: [...new Set(all.map(key).filter(Boolean))], svg: '', country: w.name, level: lvl(r[2]), region: w.region, said: all } : null;
+      }).filter(Boolean);
+      // the name a wrong answer is called by: the player's language first
+      for (const f of items) for (const n of f.said) know([key(n)], n);
+    } else if (kind === 'borders') {
+      items = list(R.borders).map(r => {
+        const w = W.get(String(r[0])), next = list(r[1]).map(c => W.get(String(c))).filter(Boolean);
+        return w && next.length ? { code: w.code, cc: w.code, name: next[0].name, wasName: listJoinOr(next.map(n => (LANG === 'en' ? withThe(n.name) : n.name))), keys: [...new Set(next.flatMap(n => n.keys))], svg: '', country: w.name, level: lvl(r[2]), region: w.region } : null;
+      }).filter(Boolean);
+      for (const w of W.values()) know(w.keys, w.name);
+    } else if (kind === 'landmarks') {
+      items = list(R.landmarks).map(r => {
+        const w = W.get(String(r[1])), also = list(r[2]).map(c => W.get(String(c))).filter(Boolean), names = r[3] || {};
+        return w ? { code: String(r[0]), cc: w.code, name: w.name, keys: [...new Set([w, ...also].flatMap(n => n.keys))], svg: '', country: String(names[LANG] || names.en || ''), level: lvl(r[4]), region: w.region } : null;
+      }).filter(f => f && f.country);
+      for (const w of W.values()) know(w.keys, w.name);
+    }
+    items = items.filter(f => f.name && f.keys.length);
+    return (QUIZ_DECKS[kind] = { lang: LANG, items, domain });
+  }
+  function loadDeck(kind) {
+    const q = QUIZ_DEF[kind], had = QUIZ_DECKS[kind];
+    if (had && had.lang === LANG) return Promise.resolve(had);
+    const own = q.file ? loadScript(q.file, q.data) : Promise.resolve();
+    // the capitals still play in English if the other languages' names can't load
+    const rounds = q.rounds ? (q.file ? loadRounds().catch(() => null) : loadRounds()) : Promise.resolve();
+    return Promise.all([own, rounds]).then(() => buildDeck(kind));
   }
   // one letter off counts for a name of five letters or more, as in a flight
   function oneOff(a, b) {
@@ -6029,23 +6325,23 @@
     }
     return e + (a.length - i) + (b.length - j) <= 1;
   }
-  const flagHit = (k, f) => (f.keys.includes(k) ? 2 : k.length >= 5 && f.keys.some(x => x.length >= 5 && oneOff(k, x)) ? 1 : 0);
   // an exact name wins over a near one, so Zambia is never read as Gambia
-  function judgeFlag(text) {
-    const k = key(text), right = flags.order[flags.i];
+  function judgeAnswer(text, right, domain) {
+    const k = key(text);
     if (!k) return { kind: 'empty' };
-    if (flagHit(k, right) === 2) return { kind: 'right' };
-    const other = flags.deck.find(f => f !== right && flagHit(k, f) === 2);
-    if (other) return { kind: 'wrong', other };
-    if (flagHit(k, right)) return { kind: 'right' };
-    const near = flags.deck.find(f => f !== right && flagHit(k, f));
-    return near ? { kind: 'wrong', other: near } : { kind: 'none' };
+    if (right.keys.includes(k)) return { kind: 'right' };
+    if (domain.has(k)) return { kind: 'wrong', other: { name: domain.get(k) } };
+    if (k.length >= 5 && right.keys.some(x => x.length >= 5 && oneOff(k, x))) return { kind: 'right' };
+    if (k.length >= 5) for (const [x, name] of domain) if (x.length >= 5 && oneOff(k, x)) return { kind: 'wrong', other: { name } };
+    return { kind: 'none' };
   }
+  const judgeFlag = text => judgeAnswer(text, flags.order[flags.i], flags.domain);
   // A run gets harder as it goes: 10 very easy cards, 10 easy, 20 medium, 30 hard, then the very hard ones, each stage
-  // drawn at random from a bigger group so runs differ, then whatever is left
+  // drawn at random from a bigger group so runs differ, then whatever is left. The same seed deals the same run,
+  // which is how a friend's challenge plays the same cards in the same order.
   const FLAG_STAGES = [[1, 10], [2, 10], [3, 20], [4, 30], [5, Infinity]];
-  function flagOrder(deck) {
-    const left = shuffle(deck.slice()), out = [];
+  function flagOrder(deck, seed) {
+    const left = shuffle(deck.slice().sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)), mulberry32(seed)), out = [];
     for (const [level, n] of FLAG_STAGES) {
       const pick = left.filter(f => f.level === level).slice(0, n);
       out.push(...pick);
@@ -6055,15 +6351,19 @@
   }
   const HEART_PATH = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z';
   // lost: the heart that has just gone, which drops out as the card appears
-  const heartsHtml = (lost = false) => `<span class="hearts" role="img" aria-label="${flags.hearts} of ${HEARTS} hearts left">${Array.from({ length: HEARTS }, (_, i) => `<svg class="heart${i < flags.hearts ? '' : ' is-lost'}${lost && i === flags.hearts ? ' is-going' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART_PATH}"/></svg>`).join('')}</span>`;
-  const heartsText = () => `${flags.hearts} heart${flags.hearts === 1 ? '' : 's'} left`;
-  const cardNo = () => `${quizNow().one[0].toUpperCase()}${quizNow().one.slice(1)} ${flags.i + 1}`;
+  const heartsHtml = (lost = false) => `<span class="hearts" role="img" aria-label="${esc(L('{n} of {max} hearts left', { n: flags.hearts, max: HEARTS }))}">${Array.from({ length: HEARTS }, (_, i) => `<svg class="heart${i < flags.hearts ? '' : ' is-lost'}${lost && i === flags.hearts ? ' is-going' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART_PATH}"/></svg>`).join('')}</span>`;
+  const heartsText = () => L(flags.hearts === 1 ? '{n} heart left' : '{n} hearts left', { n: flags.hearts });
+  const cardNo = () => quizNow().card(flags.i + 1);
   const quizPicture = (f, small = false) => (f.svg ? `<div class="flag-frame${flags.kind === 'shapes' ? ' is-shape' : ''}${small ? ' is-small' : ''}" role="img" aria-label="${esc(small ? quizNow().was(f) : quizNow().alt)}">${f.svg}</div>` : '');
-  // resume: carry on a saved run if there is one; a run that no longer fits the deck starts afresh
-  async function openFlags(kind = 'flags', resume = true) {
+  const newSeed = () => (Math.floor(Math.random() * 0xFFFFFFFF) >>> 0) || 1;
+  // resume: carry on a saved run if there is one; a run that no longer fits the deck starts afresh.
+  // vs: a friend's challenge { seed, n: their score, by: their name }, which deals their run
+  async function openFlags(kind = 'flags', resume = true, vs = null) {
     Sound.unlock();
-    let deck;
-    try { deck = await loadDeck(kind); } catch (e) { announce('The round could not load. Try again in a moment.'); return; }
+    if (!QUIZ[kind]) return;
+    let pack;
+    try { pack = await loadDeck(kind); } catch (e) { announce(L('The round could not load. Try again in a moment.')); return; }
+    const deck = pack.items;
     if (!deck.length) return;
     cancelCheck();
     clearLive();
@@ -6077,13 +6377,18 @@
     window.scrollTo(0, 0);
     flags.kind = kind;
     flags.deck = deck;
-    const s = resume ? store[kind + 'Run'] : null, byCode = new Map(deck.map(f => [f.code, f]));
+    flags.domain = pack.domain;
+    const s = resume && !vs ? store[kind + 'Run'] : null, byCode = new Map(deck.map(f => [f.code, f]));
     const order = s ? s.codes.map(c => byCode.get(c)) : null;
     let left = FLAG_MS;
     if (order && order.length === deck.length && order.every(Boolean)) {
-      Object.assign(flags, { order, i: clamp(s.i, 0, order.length - 1), named: whole(s.named), stop: clamp(s.stop | 0, 0, LAST), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s) });
+      Object.assign(flags, { order, i: clamp(s.i, 0, order.length - 1), named: whole(s.named), stop: clamp(s.stop | 0, 0, LAST), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s), seed: whole(s.seed) || newSeed(), vs: s.vs && typeof s.vs === 'object' ? s.vs : null, revived: !!s.revived });
       left = clamp(Number(s.left) || FLAG_MS, 1000, FLAG_MS);
-    } else Object.assign(flags, { order: flagOrder(deck), i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS });
+    } else {
+      const seed = vs ? vs.seed : newSeed();
+      Object.assign(flags, { order: flagOrder(deck, seed), i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, seed, vs: vs ? { n: whole(vs.n), by: String(vs.by || '') } : null, revived: false });
+      track('game_start', kind + (vs ? '_vs' : ''));
+    }
     if (scene.cine) { scene.cine = null; $('caption-slot').innerHTML = ''; }
     scene.calm();
     scene.setStop(flags.stop);
@@ -6091,6 +6396,8 @@
     pipsEl.innerHTML = '';
     showFlag(left);
   }
+  const HINT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.500A6 6 0 0 0 6 8c0 1 .2 2.200 1.500 3.500.7.7 1.300 1.500 1.500 2.500"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
+  const vsLine = () => (flags.vs ? `<p class="vs-line">${esc(L('{name} named {n}. Beat that.', { name: flags.vs.by || L('A friend'), n: flags.vs.n }))}</p>` : '');
   function showFlag(left = FLAG_MS) {
     const f = flags.order[flags.i], q = quizNow();
     if (!f) { endFlags('all'); return; }
@@ -6102,7 +6409,7 @@
     signalNum.textContent = String(Math.ceil(left / 1000));
     readout.textContent = `${q.name} ${flags.named}`;
     setHud();
-    const ask = f.country ? `What is the capital of ${THE_NAMES.test(f.country) ? 'the ' : ''}<b class="ask-name">${esc(f.country)}</b>?` : esc(q.ask(f));
+    const ask = f.country ? q.askHtml(f) : esc(q.ask);
     consoleEl.innerHTML = `
       <div class="card">
         <p class="eyebrow"><span>${esc(cardNo())}</span>${heartsHtml()}</p>
@@ -6110,23 +6417,26 @@
           ${quizPicture(f)}
           <h2 class="prompt" id="prompt-text" tabindex="-1">${ask}</h2>
         </div>
+        ${flags.i === 0 ? vsLine() : ''}
       </div>
       <form class="answer-row" id="flag-form" autocomplete="off">
         <label class="sr-only" for="flag-answer">${esc(q.label)}</label>
         <input id="flag-answer" maxlength="60" placeholder="${esc(q.box)}" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="send" dir="auto" aria-describedby="prompt-text flag-feedback">
-        <button class="btn" type="submit" id="flag-go">${flags.stop === 0 ? 'Ignite' : 'Burn'}</button>
-        <button class="icon-btn hint-btn${flags.hints ? '' : ' is-used'}" type="button" id="flag-hint" aria-label="Hint, ${flags.hints} left"${flags.hints ? '' : ' disabled'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg><span class="hint-count" aria-hidden="true">${flags.hints}</span></button>
+        <button class="btn" type="submit" id="flag-go">${esc(L(flags.stop === 0 ? 'Ignite' : 'Burn'))}</button>
+        <button class="icon-btn hint-btn${flags.hints ? '' : ' is-used'}" type="button" id="flag-hint" aria-label="${esc(L('Hint, {n} left', { n: flags.hints }))}"${flags.hints ? '' : ' disabled'}>${HINT_SVG}<span class="hint-count" aria-hidden="true">${flags.hints}</span></button>
       </form>
-      <p class="feedback" id="flag-feedback">A wrong answer costs a heart.</p>`;
+      <p class="feedback" id="flag-feedback">${esc(L('A wrong answer costs a heart.'))}</p>`;
     const input = $('flag-answer');
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); });
     $('flag-form').addEventListener('submit', e => { e.preventDefault(); flagAnswer(input.value); });
     // pressing Burn keeps the box focused: otherwise the answer row drops back down the page mid-press and the tap misses
     $('flag-go').addEventListener('mousedown', e => { if (document.activeElement === input) e.preventDefault(); });
     $('flag-hint').addEventListener('click', () => flagHint(f));
-    announce(`${cardNo()}. ${q.ask(f)} ${heartsText()}.`);
+    announce(`${cardNo()}. ${f.country ? q.askText(f) : q.ask} ${heartsText()}.`);
     focusAnswer(input);
   }
+  const regionName = r => (r ? L(r) : '');
+  const lettersOf = s => [...String(s).replace(/[^\p{L}]/gu, '')].length;
   // once per card and up to FLAG_HINTS a run
   function flagHint(f) {
     const b = $('flag-hint');
@@ -6135,12 +6445,14 @@
     flags.hinted = true;
     b.disabled = true;
     b.classList.add('is-used');
-    b.setAttribute('aria-label', `Hint, ${flags.hints} left`);
+    b.setAttribute('aria-label', L('Hint, {n} left', { n: flags.hints }));
     b.querySelector('.hint-count').textContent = String(flags.hints);
-    const fb = $('flag-feedback'), first = f.name[0].toUpperCase();
+    const fb = $('flag-feedback'), first = [...f.name][0].toUpperCase();
     fb.className = 'feedback is-hint';
-    fb.textContent = f.country ? `Starts with ${first} and has ${[...f.name.replace(/[^\p{L}]/gu, '')].length} letters.` : `${f.region ? `In ${f.region}, s` : 'S'}tarts with ${first}.`;
-    announce(`${fb.textContent} ${flags.hints} hint${flags.hints === 1 ? '' : 's'} left.`);
+    fb.textContent = f.svg && f.region ? L('In {region}, starts with {letter}.', { region: regionName(f.region), letter: first })
+      : flags.kind === 'borders' || flags.kind === 'languages' ? L('One starts with {letter}.', { letter: first })
+        : L('Starts with {letter} and has {n} letters.', { letter: first, n: lettersOf(f.name) });
+    announce(`${fb.textContent} ${L('Hint, {n} left', { n: flags.hints })}.`);
     saveFlagsRun();
   }
   function flagAnswer(text) {
@@ -6160,18 +6472,22 @@
     flags.phase = 'fly';
     flags.named += 1;
     signal.classList.add('is-off');
+    const fresh = stamp(f.cc, flags.kind);
+    // a round with several right answers says which one it took
+    const said = flags.domain.get(key(text)) || f.name;
     fb.className = 'feedback';
-    fb.textContent = `Yes, ${f.name}.`;
+    fb.textContent = fresh ? L('Yes, {name}. A new passport stamp.', { name: said }) : L('Yes, {name}.', { name: said });
     $('flag-answer').disabled = true;
     $('flag-go').disabled = true;
     readout.textContent = `${quizNow().name} ${flags.named}`;
-    announce(`Yes, ${f.name}. ${flags.named} named.`);
+    announce(fb.textContent);
     flags.i += 1;
     flags.stop = to;
     saveFlagsRun(FLAG_MS);
     flags.i -= 1;
     flags.stop = from;
     Sound.climb(1);
+    haptic(fresh ? 'success' : 'light');
     const next = () => { if (state.screen === 'flags' && flags.phase === 'fly') { flags.i += 1; showFlag(); } };
     if (to > from) {
       flags.stop = to;
@@ -6179,6 +6495,7 @@
       scene.fly(from, to, TIERS[0].color, () => setTimeout(next, 250));
     } else setTimeout(next, 700); // past Andromeda the count still climbs
   }
+  const missHead = (why, other) => (why === 'time' ? L('Time ran out.') : L('Not {name}.', { name: other.name }));
   // a wrong answer or a run-out clock: a heart goes, the right answer shows, and the run carries on while one is left
   function flagMiss(why, other = null) {
     flags.hearts -= 1;
@@ -6189,61 +6506,123 @@
     flags.i += 1;
     saveFlagsRun(FLAG_MS); // a reload carries on at the next card
     flags.i -= 1;
-    scene.sputter(); Sound.misfire(); Buzz.go([30, 40, 30]);
+    scene.sputter(); Sound.misfire(); haptic('error');
     setHud();
-    const head = why === 'time' ? 'Time ran out.' : `Not ${other.name}.`;
+    const head = missHead(why, other);
     consoleEl.innerHTML = `
       <div class="card">
         <p class="eyebrow"><span>${esc(cardNo())}</span>${heartsHtml(true)}</p>
         <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
         ${quizPicture(f, true)}
         <p class="note">${esc(q.was(f))}</p>
-        <p class="note is-drain">You lost a heart. ${esc(heartsText())}.</p>
+        <p class="note is-drain">${esc(L('You lost a heart.'))} ${esc(heartsText())}.</p>
       </div>
-      <button type="button" class="btn btn-wide" id="flags-next">Keep flying</button>`;
+      <button type="button" class="btn btn-wide" id="flags-next">${esc(L('Keep flying'))}</button>`;
     $('flags-next').addEventListener('click', () => { if (state.screen === 'flags' && flags.phase === 'miss') { flags.i += 1; showFlag(); } });
     announce(`${head} ${q.was(f)} ${heartsText()}.`);
+    $('prompt-text').focus({ preventScroll: true });
+  }
+  // A challenge link deals a friend the same run: the round, the seed, the score to beat and the sender's board name
+  const challengeLink = (kind, seed, n) => `${PLAY_URL}#c=${kind}.${seed.toString(36)}.${n}.${store.tag.replace(/ /g, '-')}`;
+  function readChallenge(h) {
+    const m = /^#?c=([a-z]+)\.([0-9a-z]{1,8})\.(\d{1,3})\.([A-Za-z]{3,9}-[A-Za-z]{3,9}-\d{2})$/.exec(String(h || '').replace(/^.*#/, '#'));
+    if (!m || !QUIZ[m[1]]) return null;
+    const seed = parseInt(m[2], 36) >>> 0;
+    return seed ? { kind: m[1], seed, n: Number(m[3]), by: m[4].replace(/-/g, ' ') } : null;
+  }
+  // the card a challenge link opens on, before the clock starts
+  async function openChallenge(c) {
+    if (!c || !started) return;
+    if (state.screen !== 'home') showHome();
+    track('challenge_open', c.kind);
+    state.screen = 'flags';
+    flags.phase = 'intro';
+    flags.kind = c.kind;
+    app.classList.remove('is-home');
+    signal.classList.add('is-off');
+    pipsEl.innerHTML = '';
+    readout.textContent = QUIZ[c.kind].name;
+    consoleEl.innerHTML = `
+      <div class="card">
+        <p class="eyebrow"><span>${esc(L('Challenge'))}</span></p>
+        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(L('{name} named {n} in {round}.', { name: c.by, n: c.n, round: QUIZ[c.kind].name }))}</h2>
+        <p class="note">${esc(L('You get the same cards in the same order, with three hearts. Can you name more?'))}</p>
+      </div>
+      <button type="button" class="btn btn-wide" id="vs-go">${esc(L('Take the challenge'))}</button>
+      <div class="log-actions quiz-actions"><button type="button" class="btn-line" id="vs-home">${esc(L('Home'))}</button></div>`;
+    $('vs-go').addEventListener('click', () => openFlags(c.kind, false, c));
+    $('vs-home').addEventListener('click', () => showHome(true));
     $('prompt-text').focus({ preventScroll: true });
   }
   function endFlags(why, other = null) {
     const f = flags.order[flags.i], q = quizNow(), kind = flags.kind, prev = store[kind + 'Best'] || 0;
     flags.phase = 'over';
     signal.classList.add('is-off');
+    // one more heart for a watched ad, once a run, where the app or the site can show one
+    const canRevive = why !== 'all' && !flags.revived && typeof window.farfoundRewarded === 'function' && flags.i + 1 < flags.order.length;
+    const isBest = flags.named > prev;
     store[kind + 'Best'] = Math.max(prev, flags.named);
     store[kind + 'Run'] = null;
     if (why === 'all') { store.goldUntil = Date.now() + GOLD_MS; store.goldKind = kind; }
     save();
-    if (why !== 'all') { scene.sputter(); Sound.misfire(); Buzz.go([30, 40, 30]); }
+    if (why !== 'all') { scene.sputter(); Sound.misfire(); haptic('error'); } else haptic('success');
     setHud();
-    const head = why === 'all' ? 'Every one named.' : why === 'time' ? 'Time ran out.' : `Not ${other.name}.`;
-    const line = why === 'all' ? `You named all ${flags.named} ${q.many}.` : q.was(f);
-    const tally = `You named <b>${flags.named}</b> ${flags.named === 1 ? q.one : q.many}.${flags.named > prev ? ' A new best.' : ` Your best is ${store[kind + 'Best']}.`}`;
+    const head = why === 'all' ? L('Every one named.') : missHead(why, other);
+    const line = why === 'all' ? q.all(flags.named) : q.was(f);
+    const named = flags.named, vs = flags.vs;
+    const vsNote = !vs ? '' : named > vs.n ? L('You beat {name}, who named {n}.', { name: vs.by, n: vs.n }) : named === vs.n ? L('You tied with {name} on {n}.', { name: vs.by, n: vs.n }) : L('{name} named {n}, so they stay ahead.', { name: vs.by, n: vs.n });
+    const tally = `${esc(q.tally(named))} ${esc(isBest ? L('A new best.') : L('Your best is {n}.', { n: store[kind + 'Best'] }))}`;
     consoleEl.innerHTML = `
       <div class="card">
-        <p class="eyebrow"><span>Run over</span>${heartsHtml(why !== 'all')}</p>
+        <p class="eyebrow"><span>${esc(L('Run over'))}</span>${heartsHtml(why !== 'all')}</p>
         <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
         ${why !== 'all' ? quizPicture(f, true) : ''}
         <p class="note">${esc(line)}</p>
-        ${why !== 'all' ? '<p class="note is-drain">That was your last heart.</p>' : '<p class="note is-gold-note">Your home screen turns gold for a day.</p>'}
-        <p class="note quiz-tally">${tally}${flags.stop ? ` Your rocket reached ${esc(ROUTE[flags.stop].name)}.` : ''}</p>
+        ${why !== 'all' ? `<p class="note is-drain">${esc(L('That was your last heart.'))}</p>` : `<p class="note is-gold-note">${esc(L('Your home screen turns gold for a day.'))}</p>`}
+        <p class="note quiz-tally">${tally}${flags.stop ? ` ${esc(L('Your rocket reached {stop}.', { stop: ROUTE[flags.stop].name }))}` : ''}</p>
+        ${vsNote ? `<p class="note vs-line">${esc(vsNote)}</p>` : ''}
+        <p class="note rank-line" id="flags-rank" role="status"></p>
       </div>
-      <button type="button" class="btn btn-wide" id="flags-again">Fly again</button>
+      ${canRevive ? `<button type="button" class="btn btn-wide revive-btn" id="flags-revive"><span class="cta-name">${esc(L('Keep going with one heart'))}</span><span class="cta-sub">${esc(L('Watch a short ad'))}</span></button>` : ''}
+      <button type="button" class="${canRevive ? 'btn-line' : 'btn'} btn-wide" id="flags-again">${esc(L('Fly again'))}</button>
       <div class="log-actions quiz-actions">
-        <button type="button" class="btn-line" id="flags-share">Share</button>
-        <button type="button" class="btn-line" id="flags-home">Home</button>
+        <button type="button" class="btn-line" id="flags-share"${flags.named ? '' : ' hidden'}>${esc(L('Challenge a friend'))}</button>
+        <button type="button" class="btn-line" id="flags-home">${esc(L('Home'))}</button>
       </div>
       <p class="plan-msg" id="flags-share-msg"></p>`;
-    // one ad for a finished run, whichever way the player leaves it
-    const leave = then => () => { if (flags.adShown) then(); else { flags.adShown = true; afterAd('flags_over', then); } };
+    // with an ad offer open the run may yet go on, so it counts as finished only once the player leaves it
+    let counted = false;
+    const count = () => { if (counted) return; counted = true; gameDone(kind, isBest && named >= 5); };
+    if (!canRevive) count();
+    postScore(kind, named);
+    // one ad for a finished run, whichever way the player leaves it; a run that already had its heart ad skips it
+    const leave = then => () => { count(); if (flags.adShown || flags.revived) then(); else { flags.adShown = true; afterAd('flags_over', then); } };
     flags.adShown = false;
     $('flags-again').addEventListener('click', leave(() => openFlags(kind, false)));
     $('flags-home').addEventListener('click', leave(() => showHome(true)));
-    const named = flags.named, text = `I named ${named} ${named === 1 ? q.one : q.many} in a row in ${q.name} on Farfound Trivia. Can you beat that? ${SITE_URL}app/`;
+    if (canRevive) $('flags-revive').addEventListener('click', async () => {
+      const b = $('flags-revive');
+      if (!b || b.disabled) return;
+      b.disabled = true;
+      track('rewarded_ask', kind);
+      let earned = false;
+      try { earned = (await window.farfoundRewarded('heart')) === true; } catch (e) { earned = false; }
+      if (state.screen !== 'flags' || flags.phase !== 'over' || flags.kind !== kind) return;
+      if (!earned) { const m = $('flags-share-msg'); if (m) m.textContent = L('No ad is ready right now. Try again in a moment.'); b.disabled = false; return; }
+      track('rewarded_done', kind);
+      flags.revived = true;
+      flags.hearts = 1;
+      flags.i += 1;
+      announce(L('One heart back. Keep flying.'));
+      showFlag();
+    });
+    const text = `${L('I named {n} in a row in {round} on Farfound Trivia. Same cards, same order: can you beat me?', { n: named, round: q.name })} ${challengeLink(kind, flags.seed, named)}`;
     $('flags-share').addEventListener('click', () => {
       Sound.unlock();
-      shareText(text, how => { const m = $('flags-share-msg'); if (m) m.textContent = how === 'copied' ? 'Result copied' : how === 'manual' ? text : ''; });
+      track('share', kind);
+      shareText(text, how => { const m = $('flags-share-msg'); if (m) m.textContent = how === 'copied' ? L('Challenge copied. Paste it in a message.') : how === 'manual' ? text : ''; });
     });
-    announce(`${head} ${line} You named ${flags.named}.`);
+    announce(`${head} ${line} ${q.tally(named)}`);
     $('prompt-text').focus({ preventScroll: true });
   }
   // the clock stops while the rules are open or the page is away
@@ -6259,10 +6638,346 @@
     if (secs !== flags.lastSecs) {
       flags.lastSecs = secs;
       signalNum.textContent = String(secs);
-      if (secs === 10 || secs === 5) announce(`${secs} seconds left`);
+      if (secs === 10 || secs === 5) announce(L('{n} seconds left', { n: secs }));
       if (low && secs > 0) Sound.tick();
     }
     if (left <= 0) flagMiss('time');
+  }
+
+  // ---------- Flag of the day ----------
+  // One flag a day, the same for everyone on the same date, with three tries and no clock. Playing it on days in a
+  // row builds a streak, right or wrong. The day changes at the phone's own midnight.
+  const DF_TRIES = 3;
+  const daily = { f: null, domain: new Map() };
+  const dfDoneToday = () => store.df.day === localDay() && store.df.done === true;
+  function dfStreak() {
+    const days = store.dfDays;
+    let n = 0, d = localDay();
+    if (!days.includes(d)) d -= 1;
+    while (days.includes(d)) { n++; d--; }
+    return n;
+  }
+  // every flag past the very easy ones comes up once before any comes round again
+  function dfPick(deck, day) {
+    const pool = deck.filter(f => f.level >= 2).sort((a, b) => (a.code < b.code ? -1 : 1)), n = pool.length;
+    if (!n) return deck[0];
+    const order = shuffle(pool, mulberry32(hashStr(`flagday${Math.floor(day / n)}`)));
+    return order[((day % n) + n) % n];
+  }
+  function nextFlagText() {
+    const now = new Date(), ms = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now;
+    const mins = Math.max(1, Math.floor(ms / 60000)), h = Math.floor(mins / 60);
+    return h ? L('Next flag in {h}h {m}m', { h, m: mins % 60 }) : L('Next flag in {m}m', { m: mins });
+  }
+  async function openDaily() {
+    Sound.unlock();
+    if (state.screen !== 'home' || !helpEl.hidden || !hangarEl.hidden || planView.open) return;
+    let pack;
+    try { pack = await loadDeck('flags'); } catch (e) { announce(L('The round could not load. Try again in a moment.')); return; }
+    if (state.screen !== 'home' || !pack.items.length) return;
+    const day = localDay();
+    if (store.df.day !== day) { store.df = { day, miss: 0, done: false, right: false }; save(); track('game_start', 'daily'); }
+    daily.f = dfPick(pack.items, day);
+    daily.domain = pack.domain;
+    state.screen = 'daily';
+    app.classList.remove('is-home');
+    signal.classList.add('is-off');
+    pipsEl.innerHTML = '';
+    readout.textContent = L('Flag of the day');
+    window.scrollTo(0, 0);
+    renderDaily();
+  }
+  const dfDots = () => `<span class="df-dots" role="img" aria-label="${esc(L('{n} of {max} tries left', { n: DF_TRIES - store.df.miss, max: DF_TRIES }))}">${Array.from({ length: DF_TRIES }, (_, i) => `<i class="${i < store.df.miss ? 'is-miss' : store.df.done && store.df.right && i === store.df.miss ? 'is-hit' : ''}"></i>`).join('')}</span>`;
+  const dfPicture = (f, small = false) => `<div class="flag-frame${small ? ' is-small' : ''}" role="img" aria-label="${esc(L('A country\'s flag'))}">${f.svg}</div>`;
+  function renderDaily(note = '') {
+    const f = daily.f, d = store.df;
+    if (!f) { showHome(); return; }
+    if (d.done) { renderDailyDone(); return; }
+    // each miss gives a little more: the continent, then the first letter
+    const clue = d.miss >= 2 ? L('In {region}, starts with {letter}.', { region: regionName(f.region), letter: [...f.name][0].toUpperCase() }) : d.miss === 1 && f.region ? L('It is in {region}.', { region: regionName(f.region) }) : L('Three tries, no clock.');
+    consoleEl.innerHTML = `
+      <div class="card">
+        <p class="eyebrow"><span>${esc(L('Flag of the day'))}</span>${dfDots()}</p>
+        <div class="flag-row">
+          ${dfPicture(f)}
+          <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(L('Whose flag is this?'))}</h2>
+        </div>
+      </div>
+      <form class="answer-row" id="df-form" autocomplete="off">
+        <label class="sr-only" for="df-answer">${esc(L('The country'))}</label>
+        <input id="df-answer" maxlength="60" placeholder="${esc(L('Type the country'))}" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="send" dir="auto" aria-describedby="prompt-text df-feedback">
+        <button class="btn" type="submit" id="df-go">${esc(L('Answer'))}</button>
+      </form>
+      <p class="feedback${note ? ' is-error' : ' is-hint'}" id="df-feedback">${esc(note ? `${note} ${clue}` : clue)}</p>
+      <div class="log-actions quiz-actions"><button type="button" class="btn-line" id="df-home">${esc(L('Home'))}</button></div>`;
+    const input = $('df-answer');
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); });
+    $('df-form').addEventListener('submit', e => { e.preventDefault(); dailyAnswer(input.value); });
+    $('df-go').addEventListener('mousedown', e => { if (document.activeElement === input) e.preventDefault(); });
+    $('df-home').addEventListener('click', () => showHome(true));
+    announce(`${L('Flag of the day')}. ${L('Whose flag is this?')} ${note} ${clue}`);
+    focusAnswer(input);
+  }
+  function dailyAnswer(text) {
+    const f = daily.f, d = store.df;
+    if (state.screen !== 'daily' || !f || d.done) return;
+    const r = judgeAnswer(text, f, daily.domain);
+    if (r.kind === 'empty') return;
+    if (r.kind === 'none') {
+      const fb = $('df-feedback');
+      fb.className = 'feedback is-error';
+      fb.textContent = L('That isn\'t a country name. Try again.');
+      announce(fb.textContent);
+      Sound.refuse();
+      $('df-answer').select();
+      return;
+    }
+    if (r.kind === 'wrong') {
+      d.miss += 1;
+      Sound.misfire(); haptic('error');
+      if (d.miss < DF_TRIES) { save(); renderDaily(L('Not {name}.', { name: r.other.name })); return; }
+      d.right = false;
+    } else { d.right = true; Sound.climb(1); haptic('success'); }
+    d.done = true;
+    if (!store.dfDays.includes(d.day)) store.dfDays = [...store.dfDays, d.day].slice(-400);
+    store.dfBest = Math.max(store.dfBest, dfStreak());
+    d.fresh = d.right ? stamp(f.cc, 'daily') : false;
+    save();
+    track('daily_done', d.right ? `try${d.miss + 1}` : 'missed');
+    gameDone('daily', false);
+    syncReminder();
+    renderDailyDone(true);
+  }
+  function dailyShareText() {
+    const d = store.df, n = dfStreak();
+    const marks = Array.from({ length: DF_TRIES }, (_, i) => (i < d.miss ? '\u{1F7E5}' : d.right && i === d.miss ? '\u{1F7E9}' : '⬜')).join('');
+    return [L('Farfound flag of the day'), marks, ...(n > 1 ? [`\u{1F525} ${L('{n}-day streak', { n })}`] : []), `${PLAY_URL}#flag`].join('\n');
+  }
+  function renderDailyDone(fromAnswer = false) {
+    const f = daily.f, d = store.df, n = dfStreak();
+    const head = d.right ? L('Yes, {name}.', { name: f.name }) : L('It was {name}.', { name: f.name });
+    const tries = d.right ? L(d.miss ? 'Named on try {n} of {max}.' : 'Named on the first try.', { n: d.miss + 1, max: DF_TRIES }) : L('Tomorrow brings a new flag.');
+    const remindBtn = !canRemind() ? '' : store.remind
+      ? `<p class="foot df-remind">${esc(L('Daily reminder is on.'))} <button type="button" class="link-btn" id="df-remind-off">${esc(L('Turn it off'))}</button></p>`
+      : `<button type="button" class="btn-line btn-wide" id="df-remind">${esc(L('Remind me every day'))}</button>`;
+    consoleEl.innerHTML = `
+      <div class="card">
+        <p class="eyebrow"><span>${esc(L('Flag of the day'))}</span>${dfDots()}</p>
+        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
+        ${dfPicture(f, true)}
+        <p class="note">${esc(tries)}${d.fresh ? ` ${esc(L('A new passport stamp.'))}` : ''}</p>
+        <p class="note df-streak"><b>${num(n)}</b> ${esc(L(n === 1 ? 'day streak' : 'day streak'))}${store.dfBest > n ? `, ${esc(L('best {n}', { n: store.dfBest }))}` : ''}</p>
+        <p class="next-flight is-log" id="df-next">${esc(nextFlagText())}</p>
+      </div>
+      <button type="button" class="btn btn-wide" id="df-share">${esc(L('Share'))}</button>
+      <p class="plan-msg" id="df-msg" role="status"></p>
+      ${remindBtn}
+      <div class="log-actions quiz-actions">
+        <button type="button" class="btn-line" id="df-more">${esc(L('Play Flags'))}</button>
+        <button type="button" class="btn-line" id="df-home">${esc(L('Home'))}</button>
+      </div>`;
+    $('df-home').addEventListener('click', () => showHome(true));
+    $('df-more').addEventListener('click', () => { showHome(); openFlags('flags', true); });
+    $('df-share').addEventListener('click', () => {
+      const text = dailyShareText();
+      track('share', 'daily');
+      shareText(text, how => { const m = $('df-msg'); if (m) m.textContent = how === 'copied' ? L('Result copied') : how === 'manual' ? text : ''; });
+    });
+    if ($('df-remind')) $('df-remind').addEventListener('click', async () => {
+      const b = $('df-remind');
+      b.disabled = true;
+      const ok = await setReminder(true);
+      if (state.screen !== 'daily') return;
+      if (ok) renderDailyDone();
+      else { b.disabled = false; const m = $('df-msg'); if (m) m.textContent = L('Notifications are off for Farfound. You can allow them in your phone\'s settings.'); }
+    });
+    if ($('df-remind-off')) $('df-remind-off').addEventListener('click', async () => { await setReminder(false); if (state.screen === 'daily') renderDailyDone(); });
+    if (fromAnswer) announce(`${head} ${tries} ${L('{n}-day streak', { n })}.`);
+    $('prompt-text').focus({ preventScroll: true });
+  }
+
+  // The reminder is the phone's own notification, set by the app (window.farfoundReminder): one a day for the next
+  // week at six in the evening, skipping today once today's flag is done, and re-set each time the game opens. A
+  // player who stays away for a week stops hearing from it.
+  const canRemind = () => typeof window.farfoundReminder === 'function';
+  const reminderPlan = ask => ({ on: true, ask: !!ask, from: dfDoneToday() ? 1 : 0, days: 7, hour: 18, title: L('Flag of the day'), body: L('Today\'s flag is ready. Can you name it?') });
+  function syncReminder() {
+    if (!canRemind() || !store.remind) return;
+    try { Promise.resolve(window.farfoundReminder(reminderPlan(false))).catch(() => {}); } catch (e) { /* the host's scheduler */ }
+  }
+  async function setReminder(on) {
+    if (!canRemind()) return false;
+    let ok = false;
+    try { ok = (await window.farfoundReminder(on ? reminderPlan(true) : { on: false })) === true; } catch (e) { ok = false; }
+    store.remind = on && ok;
+    save();
+    track(on ? (ok ? 'remind_on' : 'remind_refused') : 'remind_off');
+    return on ? ok : true;
+  }
+
+  // ---------- weekly leaderboards ----------
+  // The match server keeps each player's best score of the week for every round, under a made-up board name and a
+  // random id kept on this phone. Boards start again every Monday (UTC).
+  const BOARD_KINDS = ['flight', ...QUIZ_KINDS];
+  const boardName = k => (k === 'flight' ? L('Flights') : QUIZ[k].name);
+  const board = { kind: 'flags', data: null, busy: false };
+  const lbOff = () => trackOff() && !/[?&]live=local\b/.test(location.search);
+  function postScore(kind, score) {
+    if (lbOff() || !(score > 0)) return;
+    fetch(`${EV_URL}/lb`, { method: 'POST', body: JSON.stringify({ k: kind, s: score, id: store.lbId, n: store.tag, p: platform() }) })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const el = $('flags-rank');
+        if (!d || !el || state.screen !== 'flags' || flags.kind !== kind || !(d.rank > 0)) return;
+        el.innerHTML = `${esc(L('This week you are number {rank} of {total} in {round}.', { rank: num(d.rank), total: num(d.total), round: boardName(kind) }))} <button type="button" class="link-btn" id="flags-board">${esc(L('See the board'))}</button>`;
+        $('flags-board').addEventListener('click', () => { showHome(); openBoard(kind); });
+      })
+      .catch(() => {});
+  }
+  function openBoard(kind = board.kind) {
+    if (state.screen !== 'home') return;
+    state.screen = 'board';
+    board.kind = BOARD_KINDS.includes(kind) ? kind : 'flags';
+    board.data = null;
+    app.classList.remove('is-home');
+    signal.classList.add('is-off');
+    pipsEl.innerHTML = '';
+    readout.textContent = L('Leaderboards');
+    window.scrollTo(0, 0);
+    track('board_open', board.kind);
+    renderBoard();
+    loadBoard();
+  }
+  function loadBoard() {
+    const kind = board.kind;
+    board.busy = true;
+    fetch(`${EV_URL}/lb?k=${kind}&id=${store.lbId}`)
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error('board'))))
+      .then(d => { if (state.screen === 'board' && board.kind === kind) { board.busy = false; board.data = d; renderBoard(); } })
+      .catch(() => { if (state.screen === 'board' && board.kind === kind) { board.busy = false; board.data = { error: true }; renderBoard(); } });
+  }
+  function renderBoard() {
+    const d = board.data, had = consoleEl.contains(document.activeElement) ? document.activeElement.id : '';
+    const rows = d && Array.isArray(d.top) ? d.top : [];
+    const row = (r, i) => `<li class="${r.me ? 'is-me' : ''}"><span class="lb-rank">${i + 1}</span><span class="lb-name">${esc(String(r.n))}${r.me ? ` <i>${esc(L('You'))}</i>` : ''}</span><b class="lb-score">${num(whole(r.s))}</b></li>`;
+    const mine = d && d.me && d.me.rank > rows.length ? `<ol class="lb-list is-mine" start="${d.me.rank}"><li class="is-me"><span class="lb-rank">${num(d.me.rank)}</span><span class="lb-name">${esc(store.tag)} <i>${esc(L('You'))}</i></span><b class="lb-score">${num(whole(d.me.s))}</b></li></ol>` : '';
+    const body = !d ? `<p class="note">${esc(L('Loading the board.'))}</p>`
+      : d.error ? `<p class="note">${esc(L('The board could not load. Check your connection and try again.'))}</p>`
+        : !rows.length ? `<p class="note">${esc(L('No scores yet this week. Be the first.'))}</p>`
+          : `<ol class="lb-list">${rows.map(row).join('')}</ol>${mine}<p class="foot">${esc(L(whole(d.total) === 1 ? '{n} player this week' : '{n} players this week', { n: num(whole(d.total)) }))}</p>`;
+    consoleEl.innerHTML = `
+      <div class="card lb-card">
+        <p class="eyebrow"><span>${esc(L('This week'))}</span></p>
+        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(boardName(board.kind))}</h2>
+        <div class="lb-tabs" role="group" aria-label="${esc(L('Leaderboards'))}">${BOARD_KINDS.map(k => `<button type="button" class="chip${k === board.kind ? ' is-on' : ''}" data-board="${k}" aria-pressed="${k === board.kind}">${esc(boardName(k))}</button>`).join('')}</div>
+        ${body}
+      </div>
+      <div class="card">
+        <p class="note">${esc(L('Your board name is {name}.', { name: store.tag }))} <button type="button" class="link-btn" id="lb-rename">${esc(L('Get a new name'))}</button></p>
+        <p class="foot">${esc(L('Names are made up by the game. The board keeps your best score of the week in each round, and starts again every Monday.'))}</p>
+      </div>
+      <div class="log-actions quiz-actions">
+        <button type="button" class="btn" id="lb-play">${esc(board.kind === 'flight' ? L('Launch') : L('Play {round}', { round: boardName(board.kind) }))}</button>
+        <button type="button" class="btn-line" id="lb-home">${esc(L('Home'))}</button>
+      </div>`;
+    for (const b of consoleEl.querySelectorAll('[data-board]')) b.addEventListener('click', () => { if (b.dataset.board === board.kind) return; board.kind = b.dataset.board; board.data = null; renderBoard(); loadBoard(); });
+    $('lb-home').addEventListener('click', () => showHome(true));
+    $('lb-play').addEventListener('click', () => { const k = board.kind; showHome(); if (k === 'flight') launch('free'); else openFlags(k, true); });
+    $('lb-rename').addEventListener('click', () => {
+      store.tag = newTag();
+      save();
+      // a score of nothing only carries the new name to this week's rows
+      if (!lbOff()) fetch(`${EV_URL}/lb`, { method: 'POST', body: JSON.stringify({ k: board.kind, s: 0, id: store.lbId, n: store.tag, p: platform() }) }).then(loadBoard, loadBoard);
+      renderBoard();
+      announce(L('Your board name is {name}.', { name: store.tag }));
+    });
+    if (had && $(had)) $(had).focus({ preventScroll: true });
+  }
+
+  // ---------- the passport ----------
+  // A page of stamps for each part of the world. A country is stamped once it has been named in any World round or as
+  // the flag of the day, and the marks under its flag show which rounds have named it.
+  const STAMP_MARKS = [['flags', 1], ['shapes', 2], ['capitals', 4], ['currencies', 8], ['languages', 16], ['borders', 32], ['landmarks', 64]];
+  async function openPassport() {
+    Sound.unlock();
+    if (state.screen !== 'home') return;
+    let pack;
+    try { pack = await loadDeck('flags'); } catch (e) { announce(L('The round could not load. Try again in a moment.')); return; }
+    if (state.screen !== 'home') return;
+    state.screen = 'passport';
+    app.classList.remove('is-home');
+    signal.classList.add('is-off');
+    pipsEl.innerHTML = '';
+    readout.textContent = L('Passport');
+    window.scrollTo(0, 0);
+    track('passport_open');
+    const all = pack.items, got = all.filter(f => store.stamps[f.cc] > 0).length;
+    const cell = f => {
+      const s = store.stamps[f.cc] | 0;
+      const marks = STAMP_MARKS.filter(([, bit]) => s & bit).map(([k]) => QUIZ[k].name);
+      return `<li class="stamp" title="${esc(`${f.name}: ${marks.join(', ')}`)}"><span class="stamp-flag">${f.svg}</span><span class="stamp-name">${esc(f.name)}</span><span class="stamp-marks" aria-label="${esc(marks.join(', '))}">${STAMP_MARKS.map(([, bit]) => `<i class="${s & bit ? 'is-on' : ''}"></i>`).join('')}</span></li>`;
+    };
+    const page = region => {
+      const here = all.filter(f => f.region === region).sort((a, b) => a.name.localeCompare(b.name, LANG)), n = here.filter(f => store.stamps[f.cc] > 0).length;
+      // only the stamped countries show: the rest stay a number, so the passport never gives an answer away
+      const got2 = here.filter(f => store.stamps[f.cc] > 0), rest = here.length - n;
+      return here.length ? `<section class="card pass-page"><h2 class="section-title">${esc(regionName(region))} <span>${n} / ${here.length}</span></h2>${got2.length ? `<ul class="stamps">${got2.map(cell).join('')}</ul>` : ''}${rest ? `<p class="foot pass-rest">${esc(n ? L('{n} more to stamp here', { n: rest }) : L('No stamps here yet'))}</p>` : `<p class="foot pass-rest is-full">${esc(L('Every country stamped'))}</p>`}</section>` : '';
+    };
+    consoleEl.innerHTML = `
+      <div class="card">
+        <p class="eyebrow"><span>${esc(L('Passport'))}</span></p>
+        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(L('{n} of {max} countries stamped', { n: got, max: all.length }))}</h2>
+        <div class="pass-bar" aria-hidden="true"><i style="width:${(100 * got / Math.max(1, all.length)).toFixed(1)}%"></i></div>
+        <p class="note">${esc(L('Name a country in any World round, or as the flag of the day, to stamp it. The seven marks under a flag show which rounds have named it.'))}</p>
+      </div>
+      ${REGIONS.map(page).join('')}
+      <div class="log-actions quiz-actions"><button type="button" class="btn-line" id="pass-home">${esc(L('Home'))}</button></div>`;
+    $('pass-home').addEventListener('click', () => showHome(true));
+    $('prompt-text').focus({ preventScroll: true });
+  }
+
+  // ---------- the language of the game ----------
+  function setLang(l) {
+    if (!LANGS[l] || l === LANG) return;
+    store.lang = l;
+    LANG = l;
+    save();
+    applyLang();
+    track('lang', l);
+    syncReminder();
+    if (state.screen === 'home') renderHome();
+  }
+  const langPicker = id => `<label class="lang-pick" for="${id}"><span>${esc(L('Language'))}</span><select id="${id}">${Object.keys(LANGS).map(l => `<option value="${l}"${l === LANG ? ' selected' : ''}>${esc(LANGS[l])}</option>`).join('')}</select></label>`;
+
+  // ---------- a new player's first minute ----------
+  // The first launch opens on one card, then goes straight into a game: in English a flight that starts on an easy
+  // prompt, in the other languages a Flags run, which is fully translated. The longer tour stays under How to play.
+  const FIRST_PROMPT = 'Name a fruit';
+  function openFirst() {
+    tour.open = true;
+    tour.first = true;
+    tour.opener = null;
+    tourEl.hidden = false;
+    app.inert = true;
+    const en = LANG === 'en';
+    tourEl.innerHTML = `
+      <div class="card tour-card">
+        <h1 class="log-title" id="tour-title" tabindex="-1">${esc(L('Welcome to Farfound'))}</h1>
+        ${en ? `<p class="tour-text">Each prompt has many right answers. Type one before the bar runs out: the rarer your answer, the further your rocket flies.</p>
+        <p class="tour-eg">${FIRST_PROMPT}</p>
+        <ul class="rules-tiers">${[['Apple', 0], ['Lychee', 1], ['Durian', 2], ['Yuzu', 3]].map(([a, t]) => `<li style="--cls:${TIERS[t].color}"><b>${a}</b><span>+${TIERS[t].thrust} thrust</span></li>`).join('')}</ul>`
+        : `<p class="tour-text">${esc(L('Name the country for each flag. Every right answer flies your rocket one stop further, and you have three hearts.'))}</p>`}
+        <div class="log-actions"><button type="button" class="btn btn-wide" id="first-go">${esc(en ? 'Start my first flight' : L('Start with Flags'))}</button></div>
+        ${langPicker('first-lang')}
+      </div>`;
+    $('first-lang').addEventListener('change', e => { setLang(e.target.value); openFirst(); });
+    $('first-go').addEventListener('click', () => {
+      closeTour(true);
+      Sound.unlock();
+      track('first_game_start', en ? 'flight' : 'flags');
+      if (en) startFlight('free', null, null, null, true); else openFlags('flags', false);
+    });
+    $('tour-title').focus();
   }
 
   // ---------- online match: two phones, the same 8 prompts, each one at the same moment ----------
@@ -6706,6 +7421,7 @@
     if (!hangarEl.hidden) { closeHangar(); return true; }
     if (state.check) { state.check.ctl.abort(); return true; }
     if (!logEl.hidden) { showHome(true); return true; }
+    if (state.screen === 'daily' || state.screen === 'passport' || state.screen === 'board' || (state.screen === 'flags' && (flags.phase === 'intro' || flags.phase === 'over'))) { showHome(true); return true; }
     if (window.farfoundCanExit !== true) return false;
     askExit();
     return true;
@@ -6814,10 +7530,13 @@
     if (hot && typeof hot.snapshot === 'function') { try { hot.snapshot(snapshot); } catch (e) { /* optional */ } }
     requestAnimationFrame(frame);
     started = true;
-    for (const link of planQueue.splice(0)) openPlanLink(link);
+    applyLang();
+    for (const link of planQueue.splice(0)) window.farfoundOpenPlan(link);
     openHash();
-    // a new player's first launch opens on the tour, unless a link has already opened something
-    if (!store.helpSeen && !store.tourSeen && state.screen === 'home' && helpEl.hidden && !planView.open && !ask.open) openTour();
+    // a new player's first launch opens on the welcome card, unless a link has already opened something
+    if (!store.helpSeen && !store.tourSeen && state.screen === 'home' && helpEl.hidden && !planView.open && !ask.open) openFirst();
+    trackOpen();
+    syncReminder();
   }
 
   if (hot && typeof hot.ready === 'function') hot.ready(start);

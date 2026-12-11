@@ -944,6 +944,64 @@ document.addEventListener('DOMContentLoaded', function () {
   .wo-more { margin-top: 2px; padding-inline: 0; font-size: 14px; }
   .wo [hidden] { display: none; }
   @media (hover: hover) { .wo-head:hover .wo-prompt { color: var(--flare-hi); } }
+
+  /* ---------- 1.6: flag of the day, passport, leaderboards, languages ---------- */
+  .tile.is-alt { background: #0a0e26; border-style: dashed; }
+  .home-daily .cta-name { color: var(--flare-hi); }
+  .home-daily.is-done .cta-name { color: var(--ink-dim); }
+  .vs-line { color: var(--ghost); }
+  .rank-line:empty { display: none; }
+  .rank-line .link-btn { min-height: 0; padding: 0 2px; font-size: 14px; }
+  .revive-btn { display: flex; flex-direction: column; align-items: center; gap: 3px; white-space: normal; }
+  .revive-btn .cta-sub { font-family: var(--f-body); font-size: 13px; letter-spacing: 0; text-transform: none; color: #47200c; }
+  .df-dots { display: inline-flex; gap: 6px; align-items: center; }
+  .df-dots i { width: 12px; height: 12px; border-radius: 3px; background: var(--deck-2); box-shadow: inset 0 0 0 1px var(--rule); }
+  .df-dots i.is-miss { background: var(--alert); box-shadow: none; }
+  .df-dots i.is-hit { background: #5ccf7a; box-shadow: none; }
+  .df-streak { text-align: center; font-size: 15px; }
+  .df-streak b { font-family: var(--f-data); font-size: 24px; color: var(--flare-hi); }
+  .df-remind .link-btn { min-height: 0; padding: 0 2px; font-size: 13px; }
+  .rare-card .rare-name { margin: 4px 0 0; font-size: 24px; line-height: 1.15; color: var(--cls); overflow-wrap: anywhere; }
+  .rare-card .btn-small { margin-top: 12px; }
+  .lang-pick { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0; font-size: 14px; color: var(--ink-dim); }
+  .lang-pick select { min-height: 44px; padding: 8px 12px; font: inherit; color: var(--ink); background: var(--deck); border: 1px solid var(--rule); border-radius: 8px; }
+  .lb-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+  .chip { min-height: 36px; padding: 6px 12px; font-size: 13.5px; color: var(--ink-dim); background: #0a0e26; border: 1px solid var(--rule); border-radius: 8px; touch-action: manipulation; }
+  .chip.is-on { color: #1c0d04; background: var(--flare-hi); border-color: var(--flare-hi); font-weight: 700; }
+  .lb-list { list-style: none; margin: 12px 0 0; padding: 0; }
+  .lb-list li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 9px 4px; border-top: 1px solid var(--rule); font-size: 15px; }
+  .lb-list li:first-child { border-top: 0; }
+  .lb-list.is-mine { margin-top: 6px; border-top: 1px dashed var(--rule); }
+  .lb-rank { font-family: var(--f-data); font-size: 13px; color: var(--ink-dim); }
+  .lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lb-name i { margin-inline-start: 6px; padding: 1px 6px; font-style: normal; font-size: 11.5px; color: #1c0d04; background: var(--flare-hi); border-radius: 4px; }
+  .lb-score { font-family: var(--f-data); color: var(--ink); }
+  .lb-list li.is-me .lb-name { color: var(--flare-hi); }
+  .lb-list li:nth-child(1) .lb-rank { color: #ffd76a; }
+  .pass-bar { height: 8px; margin: 12px 0 2px; background: var(--deck-2); border-radius: 4px; overflow: hidden; }
+  .pass-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--flare), var(--flare-hi)); }
+  .pass-page .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .pass-page .section-title span { font-family: var(--f-data); font-size: 12px; letter-spacing: 0; color: var(--ink-dim); }
+  .stamps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px 8px; }
+  .stamp { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; content-visibility: auto; contain-intrinsic-size: 76px 84px; }
+  .stamp-flag { display: block; width: 52px; aspect-ratio: 4 / 3; border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 1px var(--rule); transform: rotate(-3deg); }
+  .stamp:nth-child(even) .stamp-flag { transform: rotate(2.5deg); }
+  .stamp-flag svg { display: block; width: 100%; height: 100%; }
+  .stamp.is-empty .stamp-flag { box-shadow: none; border: 1px dashed var(--rule); background: #0a0e26; transform: none; opacity: 0.6; }
+  .stamp-name { max-width: 100%; font-size: 11.5px; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+  .stamp-marks { display: inline-flex; gap: 2px; }
+  .stamp-marks i { width: 5px; height: 5px; border-radius: 50%; background: var(--deck-2); }
+  .stamp-marks i.is-on { background: var(--flare-hi); }
+  .pass-rest { margin-top: 12px; }
+  .stamps + .pass-rest { padding-top: 10px; border-top: 1px dashed var(--rule); }
+  .pass-rest.is-full { color: #ffd76a; }
+  .quiz-actions > [hidden] + button { grid-column: 1 / -1; }
+  .ask-name.is-block { display: block; margin-bottom: 4px; }
+  [dir="rtl"] .tiles.is-2 .tile { text-align: right; }
+  [dir="rtl"] .prompt, [dir="rtl"] .note, [dir="rtl"] .feedback { letter-spacing: 0; }
+  /* the scope's readouts stay in English, so they keep their own direction */
+  [dir="rtl"] .scope, [dir="rtl"] .hud { direction: ltr; }
+  [dir="rtl"] .cta-name, [dir="rtl"] .section-title, [dir="rtl"] .eyebrow, [dir="rtl"] .btn, [dir="rtl"] .btn-line { letter-spacing: 0; font-family: var(--f-body); font-weight: 700; }
 </style>
 
 <div id="app" class="is-home">
@@ -998,5 +1056,6 @@ document.addEventListener('DOMContentLoaded', function () {
 <script src="farfound-data.js"></script>
 <script src="farfound-packs.js"></script>
 <script src="farfound-categories.js"></script>
+<script src="farfound-i18n.js"></script>
 <script src="farfound.js"></script>
 </body></html>
