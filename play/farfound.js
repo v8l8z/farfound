@@ -591,6 +591,7 @@
   {
     const obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
     store.stamps = obj(store.stamps);
+    store.stampDays = obj(store.stampDays);
     store.df = obj(store.df);
     store.dfDays = Array.isArray(store.dfDays) ? store.dfDays.filter(Number.isInteger).slice(-400) : [];
     store.dfBest = whole(store.dfBest);
@@ -672,6 +673,7 @@
     const had = store.stamps[cc] | 0;
     if (had & bit) return false;
     store.stamps[cc] = had | bit;
+    if (!had) store.stampDays[cc] = localDay();
     save();
     return !had;
   }
@@ -3379,7 +3381,7 @@
     for (const b of logEl.querySelectorAll('.rk-fly')) syncFlyButton(b);
     const o = hangar.opener;
     hangar.opener = null;
-    if (state.screen === 'home') { renderHome(); $('btn-hangar').focus(); }
+    if (state.screen === 'me') { renderMe(); $('btn-hangar').focus(); } else if (state.screen === 'home') renderHome();
     else if (o && document.contains(o)) o.focus();
   }
   function syncFlyButton(b) {
@@ -3495,7 +3497,6 @@
           <li>Answers count in any common spelling. If an answer doesn't fit, you can give another before the bar runs out. The lightbulb shows one common answer, which flies the shortest way. Running out of time is a misfire and adds no thrust.</li>
           ${DAILY_ON ? `<li>Today's flight has the same prompts for everyone, and only your first start each day counts. You can take free flights as often as you like. Past flights, further down the home screen, holds the last ${PAST_DAYS} days' flights: one you haven't flown earns points like a free flight, and one you have is practice.</li>` : '<li>Take a flight as often as you like. Every flight draws fresh prompts, starting with ones you haven\'t seen.</li>'}
           <li>World rounds are <b>Flags</b>, <b>Country shapes</b>, <b>Capitals</b>, <b>Currencies</b>, <b>Languages</b>, <b>Neighbours</b> and <b>Landmarks</b>. You type the answer, every right one flies you one stop on, and you have three hearts: a wrong answer or a run-out clock costs one, and the run ends when the last one goes. Each country you name gets a stamp in your <b>Passport</b>, and your best run of the week goes on the <b>Leaderboards</b> under a name the game makes up.</li>
-          <li>The <b>Flag of the day</b> is one flag, the same for everyone, with three tries and no clock. Play it on days in a row to build a streak.</li>
           <li>${POINTS_RULE} Rockets in the hangar unlock as your total grows, and unlocking one never uses up points.</li>
         </ol>
         <h2 class="section-title rules-head">Play together</h2>
@@ -3570,7 +3571,7 @@
   const tourSteps = () => [
     { t: 'Welcome aboard', h: `<p class="tour-text">Every flight asks ${BURNS} prompts. Type one answer to each before the ${BURN_MS / 1000}-second bar runs out.</p><p class="tour-eg">Name a city further north than London</p>` },
     { t: 'Rare answers fly further', h: `<p class="tour-text">Any answer that fits adds thrust. The obvious one barely lifts off, and an answer few people think of carries your rocket much further.</p><ul class="rules-tiers">${TIERS.map(t => `<li style="--cls:${t.color}"><b>${t.name}</b><span>+${t.thrust} thrust</span></li>`).join('')}</ul>` },
-    { t: 'More ways to fly', h: `<p class="tour-text">Take a flight as often as you like: every one draws fresh prompts.</p><p class="tour-text">For more, fly a <b>Category</b>, or try a <b>World round</b> such as Flags, Capitals or Landmarks with three hearts a run. The <b>Flag of the day</b> is new every day.</p>` },
+    { t: 'More ways to fly', h: `<p class="tour-text">Take a flight as often as you like: every one draws fresh prompts.</p><p class="tour-text">For more, fly a <b>Category</b>, or try a <b>World round</b> such as Flags, Capitals or Landmarks with three hearts a run.</p>` },
     { t: 'Stuck, or with friends?', h: `<p class="tour-text">The <b>lightbulb</b> shows one common answer when nothing comes to mind.</p><p class="tour-text">Play a friend in an <b>Online match</b>, or pass the phone round for <b>Space Race</b> and <b>Orbit</b>. The rules are always under the question mark at the top.</p>` },
   ];
   function openTour() {
@@ -3833,10 +3834,12 @@
     const dailySub = done
       ? `Flight ${dayNumber(today)} ${store.daily.open ? 'has started' : `reached ${esc(ROUTE[clamp(store.daily.stop | 0, 0, LAST)].name)}`}. Replays are practice.`
       : `Flight ${dayNumber(today)}, ${prettyDay(today)}. The same ${BURNS} prompts for everyone.`;
+    // a round's row: its name, where the player stands, and a ring that fills toward naming the whole deck
     const quizTile = kind => {
-      const s = quizSaved(kind), best = store[kind + 'Best'], q = QUIZ[kind];
-      const meta = s ? (s.named ? L('Continue, {n} named', { n: s.named }) : L('Continue your run')) : best ? L('Best {n}', { n: best }) : q.size();
-      return `<button type="button" class="tile" data-quiz="${kind}" aria-label="${esc(q.name)}. ${esc(q.blurb)}. ${esc(meta)}">${tileIcon(kind)}<span class="tile-name">${esc(q.name)}</span><span class="tile-meta">${esc(meta)}</span></button>`;
+      const run = quizSaved(kind), best = store[kind + 'Best'], q = QUIZ[kind], total = (QUIZ_DECKS[kind] && QUIZ_DECKS[kind].items.length) || QUIZ_COUNT[kind];
+      const meta = run ? (run.named ? L('Continue, {n} named', { n: run.named }) : L('Continue your run')) : best ? `${L('Best {n}', { n: best })} / ${total}` : q.size();
+      const arc = (94.25 * clamp(best / total, 0, 1)).toFixed(1);
+      return `<li class="round"><button type="button" class="round-main" data-quiz="${kind}" aria-label="${esc(q.name)}. ${esc(q.blurb)}. ${esc(meta)}">${tileIcon(kind)}<span class="round-txt"><span class="tile-name">${esc(q.name)}</span><span class="tile-meta">${esc(meta)}</span></span>${run ? '' : `<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/>${best ? `<circle class="ring-val" cx="18" cy="18" r="15" stroke-dasharray="${arc} 94.25"/>` : ''}</svg>`}</button>${run ? `<button type="button" class="round-new" data-quiz-new="${kind}">${esc(L('New run'))}</button>` : ''}</li>`;
     };
     const en = LANG === 'en', dfDone = dfDoneToday(), dfRun = dfStreak();
     const dfSub = dfDone ? `${L('Done for today.')} ${nextFlagText()}.` : dfRun ? L('Your streak is {n}. Today\'s flag is waiting.', { n: dfRun }) : L('One flag a day, three tries. Start a streak.');
@@ -3844,29 +3847,14 @@
     const gold = goldNow();
     app.classList.toggle('is-gold', gold);
     consoleEl.innerHTML = `
-      <div class="home-head">
-        <h1 class="title">Farfound</h1>
-        <p class="lede">${esc(gold && QUIZ[store.goldKind] ? L('Golden day. You named every one in {round}.', { round: QUIZ[store.goldKind].name }) : L('Rare answers fly your rocket further.'))}</p>
-      </div>
-      <div class="home-stats">
-        ${DAILY_ON ? `<div><b>${num(run)}</b><span>Day streak</span></div>` : `<div><b>${num(dfRun)}</b><span>${esc(L('Day streak'))}</span></div>`}
-        <div><b>${num(store.points)}</b><span>${esc(L('Points'))}</span></div>
-        <div><b class="is-word">${store.best ? esc(ROUTE[store.best].name) : esc(L('Launch pad'))}</b><span>${esc(L('Furthest stop'))}</span></div>
-      </div>
+      <h1 class="sr-only">Farfound</h1>
+      ${gold && QUIZ[store.goldKind] ? `<p class="lede home-gold">${esc(L('Golden day. You named every one in {round}.', { round: QUIZ[store.goldKind].name }))}</p>` : ''}
       <div class="home-main">
-        ${DAILY_ON ? `<button type="button" class="${done ? 'btn-line' : 'btn'} btn-wide home-cta" id="btn-daily"><span class="cta-name">Today's flight</span><span class="cta-sub">${dailySub}</span></button>` : ''}
         <button type="button" class="${done || !DAILY_ON ? 'btn' : 'btn-line'} btn-wide home-cta" id="btn-launch"><span class="cta-name">${DAILY_ON ? 'Free flight' : esc(L('Launch'))}</span><span class="cta-sub">${DAILY_ON ? 'Fresh prompts, as often as you like.' : esc(`${L('{n} prompts. Rare answers fly furthest.', { n: BURNS })}${en ? '' : ` ${L('In English.')}`}`)}</span></button>
-        <button type="button" class="btn-line btn-wide home-cta home-daily${dfDone ? ' is-done' : ''}" id="btn-flagday"><span class="cta-name">${esc(L('Flag of the day'))}</span><span class="cta-sub">${esc(dfSub)}</span></button>
-        ${DAILY_ON && done ? `<p class="next-flight is-home" id="next-home">${nextFlightText()}</p>` : ''}
-        ${DAILY_ON && card ? `<p class="home-note"><b>Space anniversary.</b> ${esc(occasionLine(card.occasion))}</p>` : ''}
       </div>
       <section class="home-sec" aria-labelledby="quiz-title">
         <h2 class="section-title" id="quiz-title">${esc(L('World rounds'))} <span>${esc(L('Three hearts a run'))}</span></h2>
-        <div class="tiles is-3">${kinds.map(quizTile).join('')}
-          <button type="button" class="tile is-alt" id="btn-passport" aria-label="${esc(L('Passport'))}. ${esc(L('{n} of {max} countries stamped', { n: stampCount(), max: 194 }))}">${tileIcon('passport')}<span class="tile-name">${esc(L('Passport'))}</span><span class="tile-meta">${stampCount()} / 194</span></button>
-          <button type="button" class="tile is-alt" id="btn-board" aria-label="${esc(L('Leaderboards'))}. ${esc(L('This week'))}">${tileIcon('board')}<span class="tile-name">${esc(L('Leaderboards'))}</span><span class="tile-meta">${esc(L('This week'))}</span></button>
-        </div>
-        ${open.length ? `<p class="foot home-new">${esc(L('Start a new run:'))} ${open.map(k => `<button type="button" class="link-btn" data-quiz-new="${k}">${esc(QUIZ[k].name)}</button>`).join(' ')}</p>` : ''}
+        <ul class="rounds">${kinds.map(quizTile).join('')}</ul>
       </section>
       <section class="home-sec cats" aria-labelledby="cats-title">
         <h2 class="section-title" id="cats-title">${esc(L('Categories'))}${en ? '' : ` <span>${esc(L('In English.'))}</span>`}</h2>
@@ -3884,28 +3872,14 @@
           </div>
           ${pasteHtml()}
         </div>
-      </section>
-      ${hangarButton()}
-      ${DAILY_ON ? `<div class="bay">${pastHtml()}</div>` : ''}
-      <div class="card">
-        <h2 class="section-title">${esc(L('The route'))}</h2>
-        <ol class="reach">${ROUTE.map((r, i) => `<li class="${i <= store.best ? 'is-reached' : ''}${i === store.best && i > 0 ? ' is-best' : ''}" title="${i}. ${esc(r.name)}">${iconImg(i, esc(r.name))}</li>`).join('')}</ol>
-        <p class="legend-note" dir="ltr">${store.best ? `Your record is <b>${esc(ROUTE[store.best].name)}</b>, ${esc(milesText(ROUTE[store.best].miles))} from Earth.` : `The route has ${LAST} stops between the launch pad and Andromeda.`}</p>
-      </div>
-      ${langPicker('home-lang')}
-      ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">${esc(L('Get the app'))}</a></p>` : ''}`;
+      </section>`;
     nextClock.day = today;
     nextClock.local = localDay();
-    $('btn-flagday').addEventListener('click', () => openDaily());
-    $('btn-passport').addEventListener('click', () => openPassport());
-    $('btn-board').addEventListener('click', () => openBoard());
-    $('home-lang').addEventListener('change', e => setLang(e.target.value));
     fillIcons(consoleEl);
     $('btn-launch').addEventListener('click', () => launch('free'));
     if ($('btn-daily')) $('btn-daily').addEventListener('click', () => launch('daily'));
     if ($('past-head')) $('past-head').addEventListener('click', () => openPast(!pastOpen()));
     for (const b of consoleEl.querySelectorAll('.past-fly')) b.addEventListener('click', () => flyPast(b.dataset.day));
-    $('btn-hangar').addEventListener('click', e => openHangar(e.currentTarget));
     $('together-head').addEventListener('click', () => {
       together.open = !together.open;
       $('together-head').setAttribute('aria-expanded', String(together.open));
@@ -6216,12 +6190,12 @@
   const GOLD_MS = 24 * 60 * 60 * 1000;
   const goldNow = () => store.goldUntil > Date.now();
   const FLAG_HINTS = 3; // per run: each gives the first letter (and the continent, for a flag or an outline), one per card
-  const flags = { kind: 'flags', deck: [], domain: new Map(), order: [], i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, hinted: false, phase: 'idle', deadline: 0, lastSecs: 0, prevT: 0, seed: 0, vs: null, revived: false };
+  const flags = { kind: 'flags', deck: [], domain: new Map(), order: [], i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, hinted: false, phase: 'idle', deadline: 0, lastSecs: 0, prevT: 0, seed: 0, vs: null, revived: false, fresh: 0 };
   const quizNow = () => QUIZ[flags.kind];
   // A run left part way is kept, so its button can carry on from the same card with the time that was left (no fresh
   // clock to look an answer up with), the count, the stop, the hints and the hearts. It goes once the run ends.
   function saveFlagsRun(left = Math.max(0, flags.deadline - performance.now())) {
-    store[flags.kind + 'Run'] = { codes: flags.order.map(f => f.code), i: flags.i, named: flags.named, stop: flags.stop, hints: flags.hints, hearts: flags.hearts, left: Math.round(left), seed: flags.seed, vs: flags.vs, revived: flags.revived };
+    store[flags.kind + 'Run'] = { codes: flags.order.map(f => f.code), i: flags.i, named: flags.named, stop: flags.stop, hints: flags.hints, hearts: flags.hearts, left: Math.round(left), seed: flags.seed, vs: flags.vs, revived: flags.revived, fresh: flags.fresh };
     save();
   }
   const runOk16 = r => (r && typeof r === 'object' && Array.isArray(r.codes) && Number.isInteger(r.i) && r.i < r.codes.length ? r : null);
@@ -6382,11 +6356,11 @@
     const order = s ? s.codes.map(c => byCode.get(c)) : null;
     let left = FLAG_MS;
     if (order && order.length === deck.length && order.every(Boolean)) {
-      Object.assign(flags, { order, i: clamp(s.i, 0, order.length - 1), named: whole(s.named), stop: clamp(s.stop | 0, 0, LAST), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s), seed: whole(s.seed) || newSeed(), vs: s.vs && typeof s.vs === 'object' ? s.vs : null, revived: !!s.revived });
+      Object.assign(flags, { order, i: clamp(s.i, 0, order.length - 1), named: whole(s.named), stop: clamp(s.stop | 0, 0, LAST), hints: clamp(s.hints | 0, 0, FLAG_HINTS), hearts: heartsOf(s), seed: whole(s.seed) || newSeed(), vs: s.vs && typeof s.vs === 'object' ? s.vs : null, revived: !!s.revived, fresh: whole(s.fresh) });
       left = clamp(Number(s.left) || FLAG_MS, 1000, FLAG_MS);
     } else {
       const seed = vs ? vs.seed : newSeed();
-      Object.assign(flags, { order: flagOrder(deck, seed), i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, seed, vs: vs ? { n: whole(vs.n), by: String(vs.by || '') } : null, revived: false });
+      Object.assign(flags, { order: flagOrder(deck, seed), i: 0, named: 0, stop: 0, hints: FLAG_HINTS, hearts: HEARTS, seed, vs: vs ? { n: whole(vs.n), by: String(vs.by || '') } : null, revived: false, fresh: 0 });
       track('game_start', kind + (vs ? '_vs' : ''));
     }
     if (scene.cine) { scene.cine = null; $('caption-slot').innerHTML = ''; }
@@ -6411,11 +6385,11 @@
     setHud();
     const ask = f.country ? q.askHtml(f) : esc(q.ask);
     consoleEl.innerHTML = `
-      <div class="card">
+      <div class="card quiz-card">
         <p class="eyebrow"><span>${esc(cardNo())}</span>${heartsHtml()}</p>
-        <div class="flag-row${f.svg ? '' : ' is-text'}">
+        <div class="flag-row${f.svg ? ' is-pic' : ' is-text'}">
           ${quizPicture(f)}
-          <h2 class="prompt" id="prompt-text" tabindex="-1">${ask}</h2>
+          <h2 class="prompt${f.svg ? ' sr-only' : ''}" id="prompt-text" tabindex="-1">${ask}</h2>
         </div>
         ${flags.i === 0 ? vsLine() : ''}
       </div>
@@ -6434,6 +6408,17 @@
     $('flag-hint').addEventListener('click', () => flagHint(f));
     announce(`${cardNo()}. ${f.country ? q.askText(f) : q.ask} ${heartsText()}.`);
     focusAnswer(input);
+  }
+  // a short glow on the scope and the card: green for a right answer, red with a shake for a miss
+  function flash(kind) {
+    const sc = $('scope'), card = consoleEl.querySelector('.card');
+    for (const el of [sc, card]) {
+      if (!el) continue;
+      el.classList.remove('is-hit', 'is-miss');
+      void el.offsetWidth;
+      el.classList.add(`is-${kind}`);
+    }
+    setTimeout(() => { if (sc) sc.classList.remove('is-hit', 'is-miss'); }, 900);
   }
   const regionName = r => (r ? L(r) : '');
   const lettersOf = s => [...String(s).replace(/[^\p{L}]/gu, '')].length;
@@ -6473,6 +6458,8 @@
     flags.named += 1;
     signal.classList.add('is-off');
     const fresh = stamp(f.cc, flags.kind);
+    if (fresh) flags.fresh += 1;
+    flash('hit');
     // a round with several right answers says which one it took
     const said = flags.domain.get(key(text)) || f.name;
     fb.className = 'feedback';
@@ -6518,6 +6505,7 @@
         <p class="note is-drain">${esc(L('You lost a heart.'))} ${esc(heartsText())}.</p>
       </div>
       <button type="button" class="btn btn-wide" id="flags-next">${esc(L('Keep flying'))}</button>`;
+    flash('miss');
     $('flags-next').addEventListener('click', () => { if (state.screen === 'flags' && flags.phase === 'miss') { flags.i += 1; showFlag(); } });
     announce(`${head} ${q.was(f)} ${heartsText()}.`);
     $('prompt-text').focus({ preventScroll: true });
@@ -6571,15 +6559,24 @@
     const line = why === 'all' ? q.all(flags.named) : q.was(f);
     const named = flags.named, vs = flags.vs;
     const vsNote = !vs ? '' : named > vs.n ? L('You beat {name}, who named {n}.', { name: vs.by, n: vs.n }) : named === vs.n ? L('You tied with {name} on {n}.', { name: vs.by, n: vs.n }) : L('{name} named {n}, so they stay ahead.', { name: vs.by, n: vs.n });
-    const tally = `${esc(q.tally(named))} ${esc(isBest ? L('A new best.') : L('Your best is {n}.', { n: store[kind + 'Best'] }))}`;
+    const best = store[kind + 'Best'], at = ROUTE[flags.stop];
     consoleEl.innerHTML = `
-      <div class="card">
+      <div class="card result-card${why === 'all' ? ' is-all' : ''}">
         <p class="eyebrow"><span>${esc(L('Run over'))}</span>${heartsHtml(why !== 'all')}</p>
-        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
-        ${why !== 'all' ? quizPicture(f, true) : ''}
-        <p class="note">${esc(line)}</p>
-        ${why !== 'all' ? `<p class="note is-drain">${esc(L('That was your last heart.'))}</p>` : `<p class="note is-gold-note">${esc(L('Your home screen turns gold for a day.'))}</p>`}
-        <p class="note quiz-tally">${tally}${flags.stop ? ` ${esc(L('Your rocket reached {stop}.', { stop: ROUTE[flags.stop].name }))}` : ''}</p>
+        <p class="result-top" aria-label="${esc(q.tally(named))}"><b class="result-num">${num(named)}</b><span class="result-round">${esc(q.name)}</span>${isBest && named ? `<span class="result-best">${esc(L('A new best.'))}</span>` : ''}</p>
+        <ul class="result-facts">
+          <li><span class="result-ico">${iconImg(flags.stop, '')}</span><b>${esc(at.name)}</b>${flags.stop ? `<span dir="ltr">${esc(milesText(at.miles))}</span>` : ''}</li>
+          <li><b class="is-num">+${num(flags.fresh)}</b><span>${esc(L('Passport'))}</span></li>
+          <li><b class="is-num">${num(best)}</b><span>${esc(L('Best {n}', { n: '' }).trim())}</span></li>
+        </ul>
+        <div class="result-was">
+          ${why !== 'all' ? quizPicture(f, true) : ''}
+          <div>
+            <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(head)}</h2>
+            <p class="note">${esc(line)}</p>
+          </div>
+        </div>
+        ${why === 'all' ? `<p class="note is-gold-note">${esc(L('Your home screen turns gold for a day.'))}</p>` : ''}
         ${vsNote ? `<p class="note vs-line">${esc(vsNote)}</p>` : ''}
         <p class="note rank-line" id="flags-rank" role="status"></p>
       </div>
@@ -6591,6 +6588,8 @@
       </div>
       <p class="plan-msg" id="flags-share-msg"></p>`;
     // with an ad offer open the run may yet go on, so it counts as finished only once the player leaves it
+    fillIcons(consoleEl);
+    flash(why === 'all' ? 'hit' : 'miss');
     let counted = false;
     const count = () => { if (counted) return; counted = true; gameDone(kind, isBest && named >= 5); };
     if (!canRevive) count();
@@ -6647,6 +6646,9 @@
   // ---------- Flag of the day ----------
   // One flag a day, the same for everyone on the same date, with three tries and no clock. Playing it on days in a
   // row builds a streak, right or wrong. The day changes at the phone's own midnight.
+  // Switched off on 12 December 2026 at the owner's request: nothing on the home screen opens it, a link to it lands
+  // on the home screen, and no reminder is offered. The code stays so it can come back.
+  const FLAG_DAY_ON = false;
   const DF_TRIES = 3;
   const daily = { f: null, domain: new Map() };
   const dfDoneToday = () => store.df.day === localDay() && store.df.done === true;
@@ -6670,6 +6672,7 @@
     return h ? L('Next flag in {h}h {m}m', { h, m: mins % 60 }) : L('Next flag in {m}m', { m: mins });
   }
   async function openDaily() {
+    if (!FLAG_DAY_ON) return;
     Sound.unlock();
     if (state.screen !== 'home' || !helpEl.hidden || !hangarEl.hidden || planView.open) return;
     let pack;
@@ -6799,7 +6802,7 @@
   // The reminder is the phone's own notification, set by the app (window.farfoundReminder): one a day for the next
   // week at six in the evening, skipping today once today's flag is done, and re-set each time the game opens. A
   // player who stays away for a week stops hearing from it.
-  const canRemind = () => typeof window.farfoundReminder === 'function';
+  const canRemind = () => FLAG_DAY_ON && typeof window.farfoundReminder === 'function';
   const reminderPlan = ask => ({ on: true, ask: !!ask, from: dfDoneToday() ? 1 : 0, days: 7, hour: 18, title: L('Flag of the day'), body: L('Today\'s flag is ready. Can you name it?') });
   function syncReminder() {
     if (!canRemind() || !store.remind) return;
@@ -6868,20 +6871,16 @@
     consoleEl.innerHTML = `
       <div class="card lb-card">
         <p class="eyebrow"><span>${esc(L('This week'))}</span></p>
-        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(boardName(board.kind))}</h2>
-        <div class="lb-tabs" role="group" aria-label="${esc(L('Leaderboards'))}">${BOARD_KINDS.map(k => `<button type="button" class="chip${k === board.kind ? ' is-on' : ''}" data-board="${k}" aria-pressed="${k === board.kind}">${esc(boardName(k))}</button>`).join('')}</div>
+        <h2 class="prompt sr-only" id="prompt-text" tabindex="-1">${esc(boardName(board.kind))}</h2>
+        <label class="lang-pick lb-pick" for="lb-kind"><span class="sr-only">${esc(L('Leaderboards'))}</span><select id="lb-kind">${BOARD_KINDS.map(k => `<option value="${k}"${k === board.kind ? ' selected' : ''}>${esc(boardName(k))}</option>`).join('')}</select></label>
         ${body}
       </div>
       <div class="card">
         <p class="note">${esc(L('Your board name is {name}.', { name: store.tag }))} <button type="button" class="link-btn" id="lb-rename">${esc(L('Get a new name'))}</button></p>
         <p class="foot">${esc(L('Names are made up by the game. The board keeps your best score of the week in each round, and starts again every Monday.'))}</p>
       </div>
-      <div class="log-actions quiz-actions">
-        <button type="button" class="btn" id="lb-play">${esc(board.kind === 'flight' ? L('Launch') : L('Play {round}', { round: boardName(board.kind) }))}</button>
-        <button type="button" class="btn-line" id="lb-home">${esc(L('Home'))}</button>
-      </div>`;
-    for (const b of consoleEl.querySelectorAll('[data-board]')) b.addEventListener('click', () => { if (b.dataset.board === board.kind) return; board.kind = b.dataset.board; board.data = null; renderBoard(); loadBoard(); });
-    $('lb-home').addEventListener('click', () => showHome(true));
+      <button type="button" class="btn btn-wide" id="lb-play">${esc(board.kind === 'flight' ? L('Launch') : L('Play {round}', { round: boardName(board.kind) }))}</button>`;
+    $('lb-kind').addEventListener('change', e => { if (!BOARD_KINDS.includes(e.target.value) || e.target.value === board.kind) return; board.kind = e.target.value; board.data = null; renderBoard(); loadBoard(); });
     $('lb-play').addEventListener('click', () => { const k = board.kind; showHome(); if (k === 'flight') launch('free'); else openFlags(k, true); });
     $('lb-rename').addEventListener('click', () => {
       store.tag = newTag();
@@ -6898,6 +6897,13 @@
   // A page of stamps for each part of the world. A country is stamped once it has been named in any World round or as
   // the flag of the day, and the marks under its flag show which rounds have named it.
   const STAMP_MARKS = [['flags', 1], ['shapes', 2], ['capitals', 4], ['currencies', 8], ['languages', 16], ['borders', 32], ['landmarks', 64]];
+  const pass = { page: -1, all: [] };
+  const INKS = ['#7fd6c9', '#ff9db0', '#9db8ff', '#ffd76a', '#b9e58a', '#d9adff'];
+  const stampDate = cc => {
+    const d = store.stampDays[cc];
+    if (!Number.isInteger(d)) return '';
+    try { return new Date(2026, 11, 1 + d).toLocaleDateString(LANG, { day: 'numeric', month: 'short', year: '2-digit' }); } catch (e) { return ''; }
+  };
   async function openPassport() {
     Sound.unlock();
     if (state.screen !== 'home') return;
@@ -6911,29 +6917,112 @@
     readout.textContent = L('Passport');
     window.scrollTo(0, 0);
     track('passport_open');
-    const all = pack.items, got = all.filter(f => store.stamps[f.cc] > 0).length;
-    const cell = f => {
-      const s = store.stamps[f.cc] | 0;
-      const marks = STAMP_MARKS.filter(([, bit]) => s & bit).map(([k]) => QUIZ[k].name);
-      return `<li class="stamp" title="${esc(`${f.name}: ${marks.join(', ')}`)}"><span class="stamp-flag">${f.svg}</span><span class="stamp-name">${esc(f.name)}</span><span class="stamp-marks" aria-label="${esc(marks.join(', '))}">${STAMP_MARKS.map(([, bit]) => `<i class="${s & bit ? 'is-on' : ''}"></i>`).join('')}</span></li>`;
-    };
-    const page = region => {
-      const here = all.filter(f => f.region === region).sort((a, b) => a.name.localeCompare(b.name, LANG)), n = here.filter(f => store.stamps[f.cc] > 0).length;
-      // only the stamped countries show: the rest stay a number, so the passport never gives an answer away
-      const got2 = here.filter(f => store.stamps[f.cc] > 0), rest = here.length - n;
-      return here.length ? `<section class="card pass-page"><h2 class="section-title">${esc(regionName(region))} <span>${n} / ${here.length}</span></h2>${got2.length ? `<ul class="stamps">${got2.map(cell).join('')}</ul>` : ''}${rest ? `<p class="foot pass-rest">${esc(n ? L('{n} more to stamp here', { n: rest }) : L('No stamps here yet'))}</p>` : `<p class="foot pass-rest is-full">${esc(L('Every country stamped'))}</p>`}</section>` : '';
+    pass.all = pack.items;
+    // the booklet opens on the page with the most stamps
+    if (pass.page < 0) {
+      const n = REGIONS.map(r => pass.all.filter(f => f.region === r && store.stamps[f.cc] > 0).length);
+      pass.page = Math.max(0, n.indexOf(Math.max(...n)));
+    }
+    renderPassport();
+    $('prompt-text').focus({ preventScroll: true });
+  }
+  function renderPassport(focus = '') {
+    const all = pass.all, got = all.filter(f => store.stamps[f.cc] > 0).length;
+    const region = REGIONS[pass.page], ink = INKS[pass.page % INKS.length];
+    const here = all.filter(f => f.region === region).sort((a, b) => a.name.localeCompare(b.name, LANG));
+    // only the stamped countries show: the rest are empty places on the page, so the passport never gives an answer away
+    const mine = here.filter(f => store.stamps[f.cc] > 0), rest = here.length - mine.length, blanks = Math.min(rest, 8);
+    const cell = (f, i) => {
+      const st = store.stamps[f.cc] | 0, date = stampDate(f.cc);
+      const marks = STAMP_MARKS.filter(([, bit]) => st & bit).map(([k]) => QUIZ[k].name);
+      return `<li class="stamp" style="--tilt:${((hashStr(f.cc) % 9) - 4)}deg" title="${esc(`${f.name}: ${marks.join(', ')}`)}"><span class="stamp-ring"><span class="stamp-flag">${f.svg}</span></span><span class="stamp-name">${esc(f.name)}</span>${date ? `<span class="stamp-date" aria-label="${esc(L('Stamped {date}', { date }))}">${esc(date)}</span>` : ''}<span class="stamp-marks" aria-label="${esc(marks.join(', '))}">${STAMP_MARKS.map(([, bit]) => `<i class="${st & bit ? 'is-on' : ''}"></i>`).join('')}</span></li>`;
     };
     consoleEl.innerHTML = `
       <div class="card">
-        <p class="eyebrow"><span>${esc(L('Passport'))}</span></p>
-        <h2 class="prompt" id="prompt-text" tabindex="-1">${esc(L('{n} of {max} countries stamped', { n: got, max: all.length }))}</h2>
+        <h2 class="prompt pass-head" id="prompt-text" tabindex="-1">${esc(L('{n} of {max} countries stamped', { n: got, max: all.length }))}</h2>
         <div class="pass-bar" aria-hidden="true"><i style="width:${(100 * got / Math.max(1, all.length)).toFixed(1)}%"></i></div>
-        <p class="note">${esc(L('Name a country in any World round, or as the flag of the day, to stamp it. The seven marks under a flag show which rounds have named it.'))}</p>
       </div>
-      ${REGIONS.map(page).join('')}
-      <div class="log-actions quiz-actions"><button type="button" class="btn-line" id="pass-home">${esc(L('Home'))}</button></div>`;
-    $('pass-home').addEventListener('click', () => showHome(true));
-    $('prompt-text').focus({ preventScroll: true });
+      <section class="card pass-page" style="--stamp:${ink}">
+        <div class="pass-nav">
+          <button type="button" class="icon-btn" id="pass-prev" aria-label="${esc(L('Previous page'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <h2 class="pass-title" aria-live="polite">${esc(regionName(region))} <span>${mine.length} / ${here.length}</span></h2>
+          <button type="button" class="icon-btn" id="pass-next" aria-label="${esc(L('Next page'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
+        <ul class="stamps">${mine.map(cell).join('')}${Array.from({ length: blanks }, () => '<li class="stamp is-empty" aria-hidden="true"><span class="stamp-ring"></span></li>').join('')}</ul>
+        <p class="foot pass-rest${rest ? '' : ' is-full'}">${esc(rest ? (mine.length ? L('{n} more to stamp here', { n: rest }) : L('No stamps here yet')) : L('Every country stamped'))}</p>
+        <p class="pass-dots" aria-hidden="true">${REGIONS.map((_, i) => `<i class="${i === pass.page ? 'is-on' : ''}"></i>`).join('')}</p>
+      </section>
+      <p class="foot pass-how">${esc(L('Name a country in any World round to stamp it. The seven marks under a flag show which rounds have named it.'))}</p>`;
+    const turn = d => () => { pass.page = (pass.page + d + REGIONS.length) % REGIONS.length; renderPassport(d < 0 ? 'pass-prev' : 'pass-next'); };
+    $('pass-prev').addEventListener('click', turn(-1));
+    $('pass-next').addEventListener('click', turn(1));
+    if (focus && $(focus)) $(focus).focus({ preventScroll: true });
+  }
+
+  // ---------- You: the player's numbers, the hangar, the route and the language ----------
+  function openMe() {
+    if (state.screen !== 'home') return;
+    state.screen = 'me';
+    app.classList.remove('is-home');
+    signal.classList.add('is-off');
+    pipsEl.innerHTML = '';
+    readout.textContent = L('You');
+    window.scrollTo(0, 0);
+    renderMe();
+  }
+  function renderMe() {
+    consoleEl.innerHTML = `
+      <h2 class="sr-only" id="prompt-text" tabindex="-1">${esc(L('You'))}</h2>
+      <div class="home-stats">
+        <div><b>${num(stampCount())}</b><span>${esc(L('Passport'))}</span></div>
+        <div><b>${num(store.points)}</b><span>${esc(L('Points'))}</span></div>
+        <div><b class="is-word">${store.best ? esc(ROUTE[store.best].name) : esc(L('Launch pad'))}</b><span>${esc(L('Furthest stop'))}</span></div>
+      </div>
+      ${hangarButton()}
+      <div class="card">
+        <h2 class="section-title">${esc(L('The route'))}</h2>
+        <ol class="reach">${ROUTE.map((r, i) => `<li class="${i <= store.best ? 'is-reached' : ''}${i === store.best && i > 0 ? ' is-best' : ''}" title="${i}. ${esc(r.name)}">${iconImg(i, esc(r.name))}</li>`).join('')}</ol>
+        <p class="legend-note" dir="ltr">${store.best ? `Your record is <b>${esc(ROUTE[store.best].name)}</b>, ${esc(milesText(ROUTE[store.best].miles))} from Earth.` : `The route has ${LAST} stops between the launch pad and Andromeda.`}</p>
+      </div>
+      ${langPicker('home-lang')}
+      ${onWeb() ? `<p class="foot"><a class="link-btn app-link" href="${APP_URL}" target="_blank" rel="noopener">${esc(L('Get the app'))}</a></p>` : ''}`;
+    fillIcons(consoleEl);
+    $('btn-hangar').addEventListener('click', e => openHangar(e.currentTarget));
+    $('home-lang').addEventListener('change', e => setLang(e.target.value));
+  }
+
+  // ---------- the tab bar ----------
+  // Four places, shown only on the screens between games: a flight, a round and every sheet have the whole screen.
+  const TAB_SCREENS = ['home', 'passport', 'board', 'me'];
+  const TAB_ICON = {
+    home: '<path d="M12 3c3 2.500 4.500 6 4.500 9.500L18.500 15v3h-3l-1 2h-5l-1-2h-3v-3l2-2.500C7.500 9 9 5.500 12 3z"/><circle cx="12" cy="10" r="1.600"/>',
+    passport: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10.500" r="3.200"/><path d="M9 17h6"/>',
+    board: '<path d="M5 20v-7h4v7M10 20V5h4v15M15 20v-10h4v10"/>',
+    me: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5 20c.800-3.600 3.500-5.500 7-5.500s6.200 1.900 7 5.500"/>',
+  };
+  const TAB_NAME = { home: 'Home', passport: 'Passport', board: 'Ranks', me: 'You' };
+  let tabsKey = '';
+  function goTab(k) {
+    Sound.unlock();
+    if (k === state.screen) { window.scrollTo(0, 0); return; }
+    if (state.screen !== 'home') showHome();
+    if (k === 'passport') openPassport(); else if (k === 'board') openBoard(); else if (k === 'me') openMe();
+  }
+  function syncTabs() {
+    const nav = $('tabs');
+    if (!nav) return;
+    const view = state.screen;
+    const on = TAB_SCREENS.includes(view) && started && logEl.hidden && hangarEl.hidden && helpEl.hidden && !tour.open && !planView.open && !ask.open;
+    const k = `${view}|${on}|${LANG}`;
+    if (k === tabsKey) return;
+    tabsKey = k;
+    app.dataset.view = view;
+    const had = nav.contains(document.activeElement);
+    nav.hidden = !on;
+    document.body.classList.toggle('has-tabs', on);
+    nav.innerHTML = TAB_SCREENS.map(t => `<button type="button" class="tab${t === view ? ' is-on' : ''}" data-tab="${t}"${t === view ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICON[t]}</svg><span>${esc(L(TAB_NAME[t]))}</span></button>`).join('');
+    for (const b of nav.querySelectorAll('[data-tab]')) b.addEventListener('click', () => goTab(b.dataset.tab));
+    if (had && on) { const cur = nav.querySelector('.is-on'); if (cur) cur.focus({ preventScroll: true }); }
   }
 
   // ---------- the language of the game ----------
@@ -6946,6 +7035,7 @@
     track('lang', l);
     syncReminder();
     if (state.screen === 'home') renderHome();
+    else if (state.screen === 'me') renderMe();
   }
   const langPicker = id => `<label class="lang-pick" for="${id}"><span>${esc(L('Language'))}</span><select id="${id}">${Object.keys(LANGS).map(l => `<option value="${l}"${l === LANG ? ' selected' : ''}>${esc(LANGS[l])}</option>`).join('')}</select></label>`;
 
@@ -7295,6 +7385,7 @@
 
   // ---------- main loop ----------
   function frame(t) {
+    syncTabs();
     tickNextClock(t);
     if (state.lock) { if (helpEl.hidden && !planView.open && !document.hidden) stepLock(t); else state.lock.prev = t; }
     if (logEl.hidden && hangarEl.hidden && helpEl.hidden && !planView.open && !document.hidden) { scene.frame(t); updateOdometer(t); }
@@ -7421,7 +7512,7 @@
     if (!hangarEl.hidden) { closeHangar(); return true; }
     if (state.check) { state.check.ctl.abort(); return true; }
     if (!logEl.hidden) { showHome(true); return true; }
-    if (state.screen === 'daily' || state.screen === 'passport' || state.screen === 'board' || (state.screen === 'flags' && (flags.phase === 'intro' || flags.phase === 'over'))) { showHome(true); return true; }
+    if (state.screen === 'daily' || state.screen === 'passport' || state.screen === 'board' || state.screen === 'me' || (state.screen === 'flags' && (flags.phase === 'intro' || flags.phase === 'over'))) { showHome(true); return true; }
     if (window.farfoundCanExit !== true) return false;
     askExit();
     return true;

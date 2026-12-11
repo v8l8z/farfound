@@ -997,6 +997,95 @@ document.addEventListener('DOMContentLoaded', function () {
   .pass-rest.is-full { color: #ffd76a; }
   .quiz-actions > [hidden] + button { grid-column: 1 / -1; }
   .ask-name.is-block { display: block; margin-bottom: 4px; }
+
+  /* ================= design pass ================= */
+  /* One accent with one job: orange marks what can be pressed. Names, headings and icons are quiet. */
+  .brand, .icon-btn, .mode-name { color: var(--ink); }
+  .section-title, .eyebrow { color: #c3c9ea; }
+  .tile-ico { color: var(--ghost); }
+  .pass-bar i, .stamp-marks i.is-on { background: var(--ghost); }
+  .lb-list li.is-me .lb-name { color: var(--ink); font-weight: 700; }
+  .lb-name i { color: #06122a; background: var(--ghost); }
+  /* a shorter scope on the home screen and in a World round, so the buttons and the answer box sit higher */
+  #app.is-home .scope, #app[data-view="flags"] .scope, #app[data-view="daily"] .scope { aspect-ratio: 8 / 5; }
+  #app.is-home .scope canvas, #app.is-home .scope .labels,
+  #app[data-view="flags"] .scope canvas, #app[data-view="flags"] .scope .labels,
+  #app[data-view="daily"] .scope canvas, #app[data-view="daily"] .scope .labels { inset: auto 0 auto 0; top: 50%; height: auto; aspect-ratio: 1; transform: translateY(-57%); }
+  #app.is-home .scope canvas, #app.is-home .scope .labels { transform: translateY(-64%); }
+  /* the passport, the boards and the player's own page are lists: no scope above them */
+  #app[data-view="passport"] .stage, #app[data-view="board"] .stage, #app[data-view="me"] .stage { display: none; }
+  #app[data-view="passport"] #btn-end, #app[data-view="board"] #btn-end, #app[data-view="me"] #btn-end, #app[data-view="passport"] .pips, #app[data-view="board"] .pips, #app[data-view="me"] .pips { display: none; }
+  .home-gold { margin: 0; color: #ffd76a; }
+  /* World rounds: one list, a row a round */
+  .rounds { list-style: none; margin: 0; padding: 0; background: linear-gradient(180deg, var(--deck-2), var(--deck)); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
+  .round { display: flex; align-items: center; border-top: 1px solid var(--rule); }
+  .round:first-child { border-top: 0; }
+  .round-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 14px; background: none; border: 0; text-align: start; touch-action: manipulation; }
+  .round-main:active { background: rgba(255,255,255,0.05); }
+  .round-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ring { flex: none; width: 30px; height: 30px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke: var(--rule); stroke-width: 3.5; }
+  .ring .ring-val { stroke: var(--ghost); stroke-linecap: round; }
+  .round-new { flex: none; margin-inline-end: 10px; min-height: 40px; padding: 6px 12px; font-size: 13px; color: var(--flare-hi); background: transparent; border: 1.5px solid var(--rule); border-radius: 8px; touch-action: manipulation; }
+  @media (hover: hover) { .round-main:hover { background: rgba(255,255,255,0.04); } .round-new:hover { border-color: var(--flare-hi); } }
+  /* a flag or an outline fills its card */
+  .flag-row.is-pic { display: block; }
+  .flag-row.is-pic .flag-frame { width: min(100%, calc(min(26vh, 228px) * 4 / 3)); margin: 2px auto 0; }
+  /* a right answer glows, a miss shakes */
+  .scope.is-hit { animation: scope-hit 0.8s ease-out; }
+  .scope.is-miss { animation: scope-miss 0.6s ease-out; }
+  .console .card.is-hit { animation: card-hit 0.7s ease-out; }
+  .console .card.is-miss { animation: card-miss 0.45s ease-out; }
+  @keyframes scope-hit { 0% { outline: 3px solid rgba(126,232,168,0.95); outline-offset: 2px; } 100% { outline: 3px solid rgba(126,232,168,0); outline-offset: 8px; } }
+  @keyframes scope-miss { 0% { outline: 3px solid rgba(255,84,112,0.95); outline-offset: 2px; } 100% { outline: 3px solid rgba(255,84,112,0); outline-offset: 2px; } }
+  @keyframes card-hit { 0% { border-color: #7ee8a8; box-shadow: 0 0 0 3px rgba(126,232,168,0.28); } 100% { box-shadow: 0 0 0 3px rgba(126,232,168,0); } }
+  @keyframes card-miss { 0%, 100% { transform: none; } 20% { transform: translateX(-7px); } 45% { transform: translateX(6px); } 70% { transform: translateX(-3px); } }
+  @media (prefers-reduced-motion: reduce) { .scope.is-hit, .scope.is-miss, .console .card.is-hit, .console .card.is-miss { animation: none; } }
+  /* the card a run ends on */
+  .result-top { margin: 6px 0 12px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+  .result-num { font-family: var(--f-data); font-size: clamp(54px, 17vw, 76px); line-height: 0.95; color: var(--ink); }
+  .result-round { font-family: var(--f-display); font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim); }
+  .result-best { margin-inline-start: auto; padding: 3px 8px; font-size: 12.5px; font-weight: 700; color: #231a07; background: #ffd76a; border-radius: 6px; }
+  .result-facts { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; }
+  .result-facts li { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 78px; padding: 8px 6px; text-align: center; font-size: 12px; color: var(--ink-dim); background: #0a0e26; border: 1px solid var(--rule); border-radius: 10px; }
+  .result-facts b { font-size: 14px; line-height: 1.15; color: var(--ink); text-wrap: balance; }
+  .result-facts b.is-num { font-family: var(--f-data); font-size: 22px; }
+  .result-ico img { display: block; width: 30px; height: 30px; image-rendering: pixelated; }
+  .result-was { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px dashed var(--rule); }
+  .result-was .flag-frame.is-small { flex: none; width: 84px; margin: 0; }
+  .result-was .prompt { font-size: 17px; }
+  .result-was .note { margin: 2px 0 0; }
+  .result-card.is-all .result-num { color: #ffd76a; }
+  /* the passport: a booklet, one part of the world to a page */
+  .pass-head { font-size: 19px; }
+  .pass-page { --stamp: #7fd6c9; }
+  .pass-nav { display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .pass-title { margin: 0; text-align: center; font-family: var(--f-display); font-weight: 400; font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink); }
+  .pass-title span { display: block; margin-top: 3px; font-family: var(--f-data); font-size: 12px; letter-spacing: 0; color: var(--ink-dim); }
+  .stamps { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 16px 6px; }
+  .stamp-ring { display: grid; place-items: center; width: 66px; height: 66px; border-radius: 50%; border: 2.5px solid var(--stamp); box-shadow: inset 0 0 0 3px var(--deck), inset 0 0 0 4.5px var(--stamp); transform: rotate(var(--tilt, 0deg)); opacity: 0.94; }
+  .stamp .stamp-flag, .stamp:nth-child(even) .stamp-flag { width: 36px; border-radius: 3px; box-shadow: none; transform: none; }
+  .stamp-date { font-family: var(--f-data); font-size: 10px; line-height: 1.2; color: var(--stamp); }
+  .stamp.is-empty .stamp-ring { border: 2px dashed var(--rule); box-shadow: none; opacity: 0.6; transform: none; }
+  .pass-dots { display: flex; justify-content: center; gap: 6px; margin: 14px 0 0; }
+  .pass-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--rule); }
+  .pass-dots i.is-on { background: var(--ink); }
+  .pass-how { text-align: center; text-wrap: balance; }
+  [dir="rtl"] .pass-nav svg { transform: scaleX(-1); }
+  [dir="rtl"] .pass-title { letter-spacing: 0; font-family: var(--f-body); font-weight: 700; }
+  .lb-pick { justify-content: stretch; margin: 0 0 6px; }
+  .lb-pick select { width: 100%; font-weight: 700; }
+  /* the tab bar: four places, on the screens between games */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+    padding: 6px max(8px, env(safe-area-inset-left, 0px), calc((100vw - 620px) / 2)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-right, 0px), calc((100vw - 620px) / 2));
+    background: rgb(8, 11, 32); border-top: 1px solid var(--rule);
+    /* on an iPhone the page can show below the web view, under the home bar: the bar's colour carries on down over it */
+    box-shadow: 0 90px 0 rgb(8, 11, 32); }
+  .tabs[hidden] { display: none; }
+  .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 50px; padding: 5px 2px; font-size: 11.5px; line-height: 1.1; color: var(--ink-dim); background: none; border: 0; border-radius: 10px; touch-action: manipulation; }
+  .tab svg { width: 22px; height: 22px; }
+  .tab.is-on { color: var(--ink); font-weight: 700; background: var(--deck-2); }
+  body.has-tabs #app { padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
   [dir="rtl"] .tiles.is-2 .tile { text-align: right; }
   [dir="rtl"] .prompt, [dir="rtl"] .note, [dir="rtl"] .feedback { letter-spacing: 0; }
   /* the scope's readouts stay in English, so they keep their own direction */
@@ -1044,6 +1133,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   <section class="console" id="console"></section>
 </div>
+<nav class="tabs" id="tabs" hidden aria-label="Farfound"></nav>
 
 <section class="sheet" id="log" hidden role="dialog" aria-modal="true" aria-labelledby="log-title"></section>
 <section class="sheet" id="hangar" hidden role="dialog" aria-modal="true" aria-labelledby="hangar-title"></section>
